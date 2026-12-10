@@ -8,9 +8,24 @@ Distributed Next-Generation Sequencing (NGS) **Phase 1 (`BaseProfiler`)** implem
 
 ## Architecture Overview
 
-| Samaddar et al. (2019) Baseline | Enhanced Adaptive Framework (`Gap.jpeg`) |
-| :---: | :---: |
-| ![Samaddar Baseline Architecture](Architecture.jpeg) | ![Enhanced Phase 1 Architecture](Gap.jpeg) |
+```text
+RAW BAM + BAI (HDFS /genomic_input/)
+   │
+   ├─► Stage 1.1 (p11.sh): samtools idxstats + 2% stratified sampling (-F 0x400 -q 20) + Min-Max normalization
+   ├─► Stage 1.2 (p12.sh): Random Forest Regressor (100 trees, depth=4, 5-fold CV) -> cost_pred.tsv
+   ├─► Stage 1.3 (p13.sh): Greedy LPT Chromosome Partitioner -> partition.tsv (SF: 4.5916 -> 1.0090)
+   ├─► Stage 1.4 (p14.sh): Hardware-aware HLPT Scheduler -> schedule.tsv
+   │
+   ├─► Stage 1.5 (p15s.sh vs. p15a.sh): Samaddar BaseProfiler on Real Hadoop 3.3.6 YARN MapReduce
+   │      • Alg 1 Mapper (C + Python fallback): JP Phred binning {0..3}, CIGAR + MD:Z:, exact [p,q] clipping
+   │      • Combiner: 524,288-slot open-addressed in-mapper hash table
+   │      • Alg 2 Partitioner: Custom Java BucketPartitioner (Static [p,q] vs. Contiguous Adaptive + HLPT)
+   │      • Grouper & Alg 3 Reducer (Python): All 13 Samaddar per-base metrics + aligned_cov + gc_pct
+   │
+   └─► Stage 1.6 (p16.sh): Streaming O(1)-RAM 3-Way Verification + Reusable HDFS Repository
+          • 100.0% Static == Adaptive (SHA-256 identical) & 100.0% samtools mpileup match (0 discrepancy)
+          • Columnar Parquet (Snappy, 7.06x compression) + TSV.GZ + 10-kb Fig. 7 Window Analytics
+```
 
 ### What Phase 1 Solves vs. Samaddar et al. (2019)
 1. **Genomic Workload Skew:** Samaddar's original *BaseProfiler* Algorithm 2 divides coordinates into uniform `[p, q]` intervals, leaving sparse centromeric splits nearly idle while high-depth hotspots (e.g., `MT` or CNV regions) bottleneck reducers as stragglers.
@@ -24,8 +39,6 @@ Distributed Next-Generation Sequencing (NGS) **Phase 1 (`BaseProfiler`)** implem
 ```text
 .
 ├── dl.sh                     # Parallel aria2c downloader (1000 Genomes AWS S3 BAM/BAI -> HDFS)
-├── Architecture.jpeg         # Samaddar et al. (2019) 3-phase baseline workflow diagram
-├── Gap.jpeg                  # Proposed enhanced Phase 1 + Snappy repository architecture
 ├── README.md
 └── Phase1/
     ├── p11.sh                # Stage 1.1: idxstats + 2% noise-filtered sampling (-F 0x400 -q 20) + Min-Max normalization
