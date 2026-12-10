@@ -1,0 +1,42 @@
+# Compressed / binary artifacts & large raw datasets
+*.zip
+*.tar.gz
+*.tgz
+*.bam
+*.bai
+*.sam
+*.cram
+*.parquet
+*.tsv
+*.tsv.gz
+*.pkl
+*.joblib
+*.jar
+*.class
+
+# Reference third-party PDFs (keep repo lightweight)
+*.pdf
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Temporary / local execution logs
+*.log
+mr_meta/
+verify/
+bin/
+repo/
+records/
+p1out/
