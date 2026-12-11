@@ -1,0 +1,170 @@
+{
+  "project": {
+    "title": "AdaptiveGenomics MR",
+    "subtitle": "Sampling-Assisted Adaptive Genomic Partitioning & Heterogeneity-Aware HLPT Scheduling for Exact BAM Coverage Computation",
+    "basePaper": "Samaddar, Sinha, & De (IEEE/ACM TCBB, Vol. 16, No. 3, May/June 2019, DOI: 10.1109/TCBB.2018.2816022)",
+    "repoUrl": "https://github.com/Anas7271/adaptive-genomic-bam-hadoop",
+    "dataProvenance": "Real 3-node GCP Hadoop 3.3.6 YARN cluster outputs (verified via terminal logs & HDFS records)"
+  },
+  "dataset": {
+    "name": "NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam",
+    "source": "1000 Genomes Project Phase 3 (AWS S3 mirror)",
+    "bamSizeGb": 15.1,
+    "baiSizeMb": 8.4,
+    "sampleBamMb": 327.0,
+    "samplingRatePct": 2.0,
+    "filterFlags": "-F 0x704 -q 20",
+    "samplingFilterFlags": "-F 0x400 -q 20 -s 42.02",
+    "topChromosomes": [
+      { "chrom": "1", "lengthBp": 249250621, "mappedReads": 12826609, "unmappedReads": 77020 },
+      { "chrom": "2", "lengthBp": 243199373, "mappedReads": 13721856, "unmappedReads": 73461 },
+      { "chrom": "3", "lengthBp": 198022430, "mappedReads": 11279581, "unmappedReads": 54544 },
+      { "chrom": "4", "lengthBp": 191154276, "mappedReads": 10999219, "unmappedReads": 54590 },
+      { "chrom": "5", "lengthBp": 180915260, "mappedReads": 10351158, "unmappedReads": 53981 }
+    ]
+  },
+  "cluster": {
+    "hadoopVersion": "3.3.6",
+    "scheduler": "YARN",
+    "hdfsReplication": 2,
+    "workerCores": 4,
+    "nodes": [
+      {
+        "name": "hadoop-master",
+        "role": "NameNode + ResourceManager",
+        "cores": 2,
+        "ramMb": 3913,
+        "diskGb": 146,
+        "speedScore": 7.83,
+        "hlptPartitions": ["mapper_5", "mapper_2"],
+        "hlptReads": 57337295,
+        "hlptEstTime": 7322.77
+      },
+      {
+        "name": "hadoop-slave1",
+        "role": "DataNode + NodeManager",
+        "cores": 2,
+        "ramMb": 3913,
+        "diskGb": 146,
+        "speedScore": 7.83,
+        "hlptPartitions": ["mapper_4", "mapper_3"],
+        "hlptReads": 57172558,
+        "hlptEstTime": 7301.73
+      },
+      {
+        "name": "hadoop-slave2",
+        "role": "DataNode + NodeManager",
+        "cores": 2,
+        "ramMb": 3913,
+        "diskGb": 146,
+        "speedScore": 7.83,
+        "hlptPartitions": ["mapper_1", "mapper_6"],
+        "hlptReads": 56993316,
+        "hlptEstTime": 7278.84
+      }
+    ]
+  },
+  "stage13Partitioning": {
+    "nMappers": 6,
+    "staticStragglerFactor": 4.5916,
+    "adaptiveStragglerFactor": 1.009,
+    "sfReductionPct": 78.0,
+    "staticImbalancePct": 459.1,
+    "adaptiveImbalancePct": 1.2,
+    "imbalanceReductionPct": 99.7,
+    "buckets": [
+      { "mapper": "mapper_1", "reads": 28496699, "loadPct": 16.6, "chroms": "2, 11, 15, 21, NC_007605, GL..." },
+      { "mapper": "mapper_2", "reads": 28496247, "loadPct": 16.6, "chroms": "1, 12, 16, 20, GL..." },
+      { "mapper": "mapper_3", "reads": 28492492, "loadPct": 16.6, "chroms": "3, hs37d5, 9, 19, Y, GL..." },
+      { "mapper": "mapper_4", "reads": 28676066, "loadPct": 16.7, "chroms": "4, 8, 14, 18" },
+      { "mapper": "mapper_5", "reads": 28841048, "loadPct": 16.8, "chroms": "5, X, 13, 17" },
+      { "mapper": "mapper_6", "reads": 28496617, "loadPct": 16.6, "chroms": "6, 7, 10, 22, MT, GL..." }
+    ]
+  },
+  "stage14HlptHomogeneous": {
+    "staticMakespanEst": 7322.82,
+    "hlptMakespanEst": 7322.77,
+    "speedup": 1.0,
+    "note": "All 3 GCP VMs have identical specs (2 cores, 3913 MB RAM, score 7.83) and stage 1.3 buckets were already balanced."
+  },
+  "stage15Experiments": {
+    "workloadDesc": "chr1:2M-3.5M (incl. Samaddar Fig. 7 2.1M-3.1M CNV window), chr1 centromere skew, chr20:1M-3.5M, chr22:16M-18.5M, MT:1-16569",
+    "fragmentedInitialRun": {
+      "label": "Initial Fragmented LPT (12 Mappers / 6 Reducers, p15.sh)",
+      "staticWallClockSec": 173.09,
+      "adaptiveWallClockSec": 267.52,
+      "speedup": 0.647,
+      "staticMapMs": 728553,
+      "adaptiveMapMs": 1226262,
+      "staticReduceMs": 413501,
+      "adaptiveReduceMs": 822732,
+      "shuffleBytes": 204922177,
+      "staticReducerSf": 1.3931,
+      "adaptiveReducerSf": 1.1209,
+      "staticReducerCvPct": 40.1,
+      "adaptiveReducerCvPct": 6.1,
+      "lesson": "100kb/1kb non-contiguous fragmenting triggered ~10x samtools process spawns & repeated BGZF decompression on MT, motivating contiguous prefix-sum slicing."
+    },
+    "contiguousFinalRun": {
+      "label": "Final Contiguous Prefix-Sum + HLPT (8 Mappers / 4 Reducers, p15s.sh vs p15a.sh)",
+      "staticWallClockSec": 139.699,
+      "adaptiveWallClockSec": 125.65,
+      "speedup": 1.1118,
+      "makespanReductionPct": 10.06,
+      "staticMapMs": 393929,
+      "adaptiveMapMs": 330574,
+      "mapTimeReductionPct": 16.08,
+      "staticReduceMs": 274703,
+      "adaptiveReduceMs": 217844,
+      "reduceTimeReductionPct": 20.70,
+      "staticReducerSf": 1.4906,
+      "adaptiveReducerSf": 1.9905,
+      "staticReducerCvPct": 57.93,
+      "adaptiveReducerCvPct": 110.89,
+      "staticReducerBytes": [83203522, 13175720, 115698802, 98402332],
+      "adaptiveReducerBytes": [154505562, 149732302, 5685194, 557318],
+      "reducerBytesNote": "Adaptive partitioned by samtools bedcov read-depth CPU load: ultra-dense MT (16,569 output rows -> 0.55 MB) received a dedicated reducer slot to cut Reduce CPU time by 20.7%, while low-depth autosome buckets emitted larger TSV row counts."
+    }
+  },
+  "stage16Verification": {
+    "staticRows": 5939854,
+    "adaptiveRows": 5939854,
+    "exact18ColMatches": 5939854,
+    "exactMatchPct": 100.0,
+    "sha256Identical": true,
+    "alg3InvariantsPassed": 5939854,
+    "samtoolsConcordanceCount": 5939854,
+    "samtoolsConcordancePct": 100.0,
+    "maxCoverageDiscrepancyReads": 0,
+    "windows10kbCount": 670
+  },
+  "storage": {
+    "rawTsvMb": 296.10,
+    "parquetSnappyMb": 41.93,
+    "snappyCompressionRatio": 7.06,
+    "tsvGzMb": 22.20,
+    "analyticsWindowsKb": 31.2,
+    "hdfsRepoFiles": [
+      { "name": "base_profiler_exact.parquet", "size": "41.9 MB", "path": "/genomic_output/phase1/repo/base_profiler_exact.parquet" },
+      { "name": "base_profiler_exact.tsv.gz", "size": "22.2 MB", "path": "/genomic_output/phase1/repo/base_profiler_exact.tsv.gz" },
+      { "name": "window_analytics_10kb.tsv", "size": "31.2 KB", "path": "/genomic_output/phase1/repo/window_analytics_10kb.tsv" }
+    ],
+    "hdfsRecordFiles": [
+      { "name": "p1_final_report.txt", "size": "1.4 KB", "path": "/genomic_output/phase1/records/p1_final_report.txt" },
+      { "name": "p1_final_summary.json", "size": "3.6 KB", "path": "/genomic_output/phase1/records/p1_final_summary.json" },
+      { "name": "p1_match_report.json", "size": "911 B", "path": "/genomic_output/phase1/records/p1_match_report.json" },
+      { "name": "storage_compression.json", "size": "134 B", "path": "/genomic_output/phase1/records/storage_compression.json" },
+      { "name": "window_analytics_10kb.tsv", "size": "31.2 KB", "path": "/genomic_output/phase1/records/window_analytics_10kb.tsv" }
+    ]
+  },
+  "samaddarSchema": [
+    { "col": "chrom", "group": "Key K1R", "desc": "Reference sequence ID (e.g., 1, 20, 22, MT)" },
+    { "col": "pos", "group": "Key K1R", "desc": "1-based genomic reference coordinate" },
+    { "col": "sample_id", "group": "Key K1R", "desc": "Sample identifier (NA12878)" },
+    { "col": "base_cov", "group": "Alg 3 (V1R)", "desc": "Total base observations (match + mismatch + del + ins)" },
+    { "col": "A_cov, T_cov, C_cov, G_cov", "group": "Alg 3 (V1R)", "desc": "Per-nucleotide base frequency counts" },
+    { "col": "cigar_match, cigar_mismatch, cigar_del, cigar_ins", "group": "Alg 3 (V1R)", "desc": "CIGAR & MD:Z: operation breakdown" },
+    { "col": "qual0, qual1, qual2, qual3", "group": "Alg 3 (V1R)", "desc": "Joint probability JP Phred bins ([0-10], [11-20], [21-30], [31-40+])" },
+    { "col": "aligned_cov, gc_pct", "group": "Derived Repo", "desc": "Reference-aligned depth (mpileup check) & GC%" }
+  ]
+}

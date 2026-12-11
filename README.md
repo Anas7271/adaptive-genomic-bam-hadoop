@@ -38,6 +38,13 @@ RAW BAM + BAI (HDFS /genomic_input/)
 
 ```text
 .
+├── index.html                # Interactive Phase 1 Telemetry Dashboard (Vercel-ready)
+├── vercel.json               # Static hosting configuration for Vercel
+├── assets/
+│   ├── app.js                # Dashboard charts, YARN replay, Cochran/HLPT/JP calculators & TSV loader
+│   └── styles.css            # Dark research UI styling
+├── data/
+│   └── phase1_verified.json  # Measured 3-node GCP Hadoop 3.3.6 Phase 1 benchmark metrics
 ├── dl.sh                     # Parallel aria2c downloader (1000 Genomes AWS S3 BAM/BAI -> HDFS)
 ├── README.md
 └── Phase1/
@@ -122,9 +129,9 @@ bash Phase1/p16.sh
 
 ## Roadmap
 - [x] **Phase 1:** Adaptive Sampling (`p11`), RF Cost Regressor (`p12`), Partitioning (`p13`), HLPT (`p14`), Samaddar `BaseProfiler` on Hadoop MR (`p15a`/`p15s`), Verification & Snappy Parquet Repository (`p16`)
+- [x] **Web Dashboard (`index.html`):** Interactive telemetry dashboard backed by real `data/phase1_verified.json` + live `window_analytics_10kb.tsv` / `p1_final_summary.json` HDFS file loader (ready for Vercel deployment)
 - [ ] **Phase 2:** `SeqClust` (Cross-sample pattern clustering consuming `/genomic_output/phase1/repo/`)
 - [ ] **Phase 3:** `ContigClust` (Feature segmentation & CIGAR/GC contig repository)
-- [ ] **Visualization & Dashboard:** Plots & interactive UI backed by real HDFS `/genomic_output/phase1/records/` telemetry
 
 ---
 
