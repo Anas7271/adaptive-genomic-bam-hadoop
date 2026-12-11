@@ -32,7 +32,7 @@ __pycache__/
 .venv/
 venv/
 
-# Temporary / local execution logs
+# Temporary / local execution logs & build artifacts
 *.log
 mr_meta/
 verify/
@@ -40,3 +40,5 @@ bin/
 repo/
 records/
 p1out/
+Phase1/mr/p1_map
+Phase1/mr/jbuild/

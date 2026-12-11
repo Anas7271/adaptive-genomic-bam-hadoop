@@ -48,14 +48,29 @@ RAW BAM + BAI (HDFS /genomic_input/)
 ├── dl.sh                     # Parallel aria2c downloader (1000 Genomes AWS S3 BAM/BAI -> HDFS)
 ├── README.md
 └── Phase1/
-    ├── p11.sh                # Stage 1.1: idxstats + 2% noise-filtered sampling (-F 0x400 -q 20) + Min-Max normalization
-    ├── p12.sh                # Stage 1.2: Random Forest cost regressor (100 trees, depth=4, 5-fold CV)
-    ├── p13.sh                # Stage 1.3: Adaptive chromosome LPT partitioner + balance metrics
-    ├── p14.sh                # Stage 1.4: SSH hardware discovery + HLPT node scheduler
-    ├── p15a.sh               # Stage 1.5A: Adaptive + HLPT BaseProfiler (real Hadoop Streaming MR + C Mapper + Java Partitioner)
-    ├── p15s.sh               # Stage 1.5S: Static [p, q] BaseProfiler baseline (Samaddar Alg 2 on real Hadoop MR)
-    ├── p16.sh                # Stage 1.6: Streaming O(1)-RAM 3-way match + samtools mpileup ground truth + Parquet Snappy repo
-    └── compare_notes.txt     # Evaluation metrics & viva reference notes
+    ├── p11.sh                      # Stage 1.1 runner -> calls s1_sampler.py
+    ├── s1_sampler.py               # Stage 1.1: idxstats + 2% -F 0x400 -q 20 sampling + Min-Max features
+    ├── p12.sh                      # Stage 1.2 runner -> calls s2_rf_cost.py
+    ├── s2_rf_cost.py               # Stage 1.2: Random Forest cost regressor (100 trees, depth=4, 5-fold CV)
+    ├── p13.sh                      # Stage 1.3 runner -> calls s3_partitioner.py
+    ├── s3_partitioner.py           # Stage 1.3: Greedy LPT chromosome partitioner + balance metrics
+    ├── p14.sh                      # Stage 1.4 runner -> calls s4_hlpt_scheduler.py
+    ├── s4_hlpt_scheduler.py        # Stage 1.4: HLPT heterogeneous node scheduler
+    ├── p15a.sh                     # Stage 1.5A runner -> calls mr/mr_common.sh (Adaptive + HLPT)
+    ├── p15s.sh                     # Stage 1.5S runner -> calls mr/mr_common.sh (Static Samaddar Alg 2)
+    ├── p16.sh                      # Stage 1.6 runner -> calls s6_verify.py & s6_parquet.py
+    ├── s6_verify.py                # Stage 1.6: Streaming O(1)-RAM 3-way match, Alg 3 invariants, Fig 7 windows
+    ├── s6_parquet.py               # Stage 1.6: Chunked Snappy Columnar Parquet repository builder
+    ├── compare_notes.txt           # Evaluation metrics & viva reference notes
+    └── mr/                         # Shared Stage 1.5 Hadoop MapReduce modules
+        ├── BucketPartitioner.java  # Samaddar Alg 2 custom Hadoop Partitioner (samaddar.BucketPartitioner)
+        ├── build_mr.sh             # Incremental javac -> p1_part.jar & gcc -O3 -> p1_map builder
+        ├── mr_common.sh            # Shared slave sync, split planning dispatch & Hadoop Streaming driver
+        ├── p1_map.c                # Samaddar Alg 1 C Mapper + 524k-slot open-addressed In-Memory Combiner
+        ├── p1_map.py               # Exact Python fallback twin of p1_map.c
+        ├── p1_map_run.sh           # Mapper entrypoint (runs compiled p1_map or p1_map.py fallback)
+        ├── p1_red.py               # Samaddar Grouper & Algorithm 3 18-column Reducer
+        └── split_utils.py          # Static uniform vs Adaptive bedcov+HLPT split planner & metrics aggregator
 ```
 
 ---
@@ -64,11 +79,11 @@ RAW BAM + BAI (HDFS /genomic_input/)
 
 - **Dataset:** 1000 Genomes Project Phase 3 (`NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam` — **15.1 GB BAM + 8.4 MB `.bai`** in HDFS `/genomic_input/`)
 - **Hadoop Cluster (GCP):** 3 nodes (`hadoop-master`, `hadoop-slave1`, `hadoop-slave2`), `2 vCPUs`, `3913 MB RAM`, `146 GB` disk per node (`Hadoop 3.3.6` YARN, `replication=2`, `4` worker cores across slaves)
-- **Samaddar `BaseProfiler` Implementation (`Phase1/p15a.sh` & `Phase1/p15s.sh`):**
-  - **Algorithm 1 (`p1_map.c` + `p1_map.py` fallback):** Isolates per-base records `(ref_id, pos, sample_id)`, computes Joint Probability $JP = 10^{-\text{seqQual}/10} \times 10^{-\text{mapQual}/10}$ discretized into Phred bins `{0, 1, 2, 3}`, classifies CIGAR + `MD:Z:` operations (`match`, `mismatch`, `deletion`, `insertion`), and enforces exact `[r_start, r_end]` boundary clipping to avoid boundary double-counting.
-  - **Combiner:** In-memory open-addressed hash table (`524,288` slots) aggregating identical `<K1C, V1C>` keys prior to shuffle.
-  - **Algorithm 2 (`BucketPartitioner.java`):** Custom Hadoop `Partitioner` routing keys either by uniform `[p, q]` intervals (`p15s.sh`) or contiguous prefix-sum `bedcov` + HLPT buckets (`p15a.sh`).
-  - **Grouper & Algorithm 3 (`p1_red.py`):** Emits all **13 Samaddar per-base metrics** (`base_cov`, `A/T/C/G`, `cigar_match/mismatch/del/ins`, `qual0..3`) plus `aligned_cov` and `gc_pct`.
+- **Samaddar `BaseProfiler` Implementation (`Phase1/mr/` invoked via `Phase1/p15a.sh` & `Phase1/p15s.sh`):**
+  - **Algorithm 1 (`Phase1/mr/p1_map.c` + `p1_map.py` fallback):** Isolates per-base records `(ref_id, pos, sample_id)`, computes Joint Probability $JP = 10^{-\text{seqQual}/10} \times 10^{-\text{mapQual}/10}$ discretized into Phred bins `{0, 1, 2, 3}`, classifies CIGAR + `MD:Z:` operations (`match`, `mismatch`, `deletion`, `insertion`), and enforces exact `[r_start, r_end]` boundary clipping to avoid boundary double-counting.
+  - **Combiner (`Phase1/mr/p1_map.c`):** In-memory open-addressed hash table (`524,288` slots) aggregating identical `<K1C, V1C>` keys prior to shuffle.
+  - **Algorithm 2 (`Phase1/mr/BucketPartitioner.java` + `split_utils.py`):** Custom Hadoop `Partitioner` routing keys either by uniform `[p, q]` intervals (`p15s.sh`) or contiguous prefix-sum `bedcov` + HLPT buckets (`p15a.sh`).
+  - **Grouper & Algorithm 3 (`Phase1/mr/p1_red.py`):** Emits all **13 Samaddar per-base metrics** (`base_cov`, `A/T/C/G`, `cigar_match/mismatch/del/ins`, `qual0..3`) plus `aligned_cov` and `gc_pct`.
 
 ---
 
@@ -108,6 +123,11 @@ RAW BAM + BAI (HDFS /genomic_input/)
 ## Quick Start (On Configured Hadoop 3.3.6 Cluster)
 
 ```bash
+# 0. Clone or pull the repository on hadoop-master
+git clone https://github.com/Anas7271/adaptive-genomic-bam-hadoop.git
+cd adaptive-genomic-bam-hadoop
+# (Or run `git pull origin main` inside an existing clone)
+
 # 1. Download 15.1 GB NA12878 BAM + BAI from AWS S3 and push to HDFS
 bash dl.sh
 
