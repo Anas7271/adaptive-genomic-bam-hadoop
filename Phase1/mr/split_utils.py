@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
-split_utils.py — Stage 1.5 MapReduce Split Planner & Metrics Recorder.
+split_utils.py — GenoBalance Stage 1.5 MapReduce Split Planner & Metrics Recorder.
 
 Supports two sub-workflows:
   1. --plan {static,adaptive}:
        Generates targets.{tsv,bed}, splits_{static,adaptive}.tsv, and
        rmap_{static,adaptive}.tsv using either:
-         - Static Uniform Coordinate Slicing (Samaddar et al. 2019 Alg 2)
-         - Adaptive Contiguous Prefix-Sum Packing over 2% samp.bam bedcov + HLPT speeds
+         - Static Uniform Coordinate Slicing (exact integer divmod baseline)
+         - Adaptive Contiguous Prefix-Sum Packing with decoupled mapper/reducer cost models
+           over 2% samp.bam bedcov + optional pinned HLPT worker speeds (--hlpt-pinned)
   2. --metrics {static,adaptive}:
        Parses Hadoop streaming counters (mr_{static,adaptive}.log) and reducer
        part byte sizes (parts_{static,adaptive}.txt), writes stat_timing.json or
@@ -16,43 +17,100 @@ Supports two sub-workflows:
 
 import argparse
 import json
+import math
 import os
 import re
 import statistics
 import subprocess
+import sys
+
+
+ENSEMBL_TO_UCSC = {"MT": "chrM"}
+UCSC_TO_ENSEMBL = {"chrM": "MT"}
+
+
+def _parse_idxstats_text(text):
+    chrom_len = {}
+    for line in text.splitlines():
+        parts = line.strip().split("\t")
+        if len(parts) >= 2 and parts[0] != "*":
+            try:
+                chrom_len[parts[0]] = int(parts[1])
+            except ValueError:
+                continue
+    return chrom_len
 
 
 def load_chrom_lengths(loc, bam):
     """Load chromosome lengths from cached idx.txt or `samtools idxstats`."""
     idx_file = os.path.join(loc, "idx.txt")
-    if not os.path.exists(idx_file):
+    chrom_len = {}
+    if os.path.exists(idx_file) and os.path.getsize(idx_file) > 0:
+        with open(idx_file, "r", encoding="utf-8") as f:
+            chrom_len = _parse_idxstats_text(f.read())
+
+    if not chrom_len:
         out = subprocess.check_output(["samtools", "idxstats", bam], text=True)
         with open(idx_file, "w", encoding="utf-8", newline="\n") as f:
             f.write(out)
+        chrom_len = _parse_idxstats_text(out)
 
-    chrom_len = {}
-    with open(idx_file, "r", encoding="utf-8") as f:
-        for line in f:
-            parts = line.strip().split("\t")
-            if len(parts) >= 2 and parts[0] != "*":
-                chrom_len[parts[0]] = int(parts[1])
     return chrom_len
+
+
+def resolve_contig(chrom_len, name):
+    """Resolve Ensembl ('1', '20', '22', 'MT') or UCSC ('chr1', 'chr20', 'chr22', 'chrM') contig names."""
+    if name in chrom_len:
+        return name
+    if name in ENSEMBL_TO_UCSC and ENSEMBL_TO_UCSC[name] in chrom_len:
+        return ENSEMBL_TO_UCSC[name]
+    if name in UCSC_TO_ENSEMBL and UCSC_TO_ENSEMBL[name] in chrom_len:
+        return UCSC_TO_ENSEMBL[name]
+    if name.startswith("chr"):
+        alt = name[3:]
+        if alt in chrom_len:
+            return alt
+    else:
+        alt = f"chr{name}"
+        if alt in chrom_len:
+            return alt
+    return None
 
 
 def build_targets(mode, chrom_len, meta):
     """Resolve target genomic intervals for `bench` or single-chromosome mode."""
     if mode == "bench":
-        targets = [
-            ("1", 2000000, 3500000),
-            ("1", 121000000, 124000000),
-            ("20", 1000000, 3500000),
-            ("22", 16000000, 18500000),
-            ("MT", 1, chrom_len.get("MT", 16569)),
+        c1 = resolve_contig(chrom_len, "1") or "1"
+        c20 = resolve_contig(chrom_len, "20") or "20"
+        c22 = resolve_contig(chrom_len, "22") or "22"
+        cmt = resolve_contig(chrom_len, "MT") or ("chrM" if c1.startswith("chr") else "MT")
+        raw_targets = [
+            (c1, 2000000, 3500000),
+            (c1, 121000000, 124000000),
+            (c20, 1000000, 3500000),
+            (c22, 16000000, 18500000),
+            (cmt, 1, chrom_len.get(cmt, 16569)),
         ]
-    elif mode in chrom_len:
-        targets = [(mode, 1, chrom_len[mode])]
+        targets = []
+        for c, s, e in raw_targets:
+            clen = chrom_len.get(c)
+            if clen is not None:
+                if clen <= 0 or s > clen:
+                    continue
+                targets.append((c, max(1, s), min(e, clen)))
+            else:
+                targets.append((c, s, e))
+        if not targets:
+            for c in (c1, c20, c22, cmt):
+                clen = chrom_len.get(c, 0)
+                if clen > 0:
+                    targets.append((c, 1, clen))
     else:
-        raise SystemExit(f"Unknown mode: {mode}")
+        resolved = resolve_contig(chrom_len, mode)
+        if resolved is not None:
+            targets = [(resolved, 1, chrom_len[resolved])]
+        else:
+            raise SystemExit(f"Unknown mode: {mode}")
 
     with open(os.path.join(meta, "targets.bed"), "w", encoding="utf-8", newline="\n") as f:
         f.writelines(f"{c}\t{s - 1}\t{e}\n" for c, s, e in targets)
@@ -62,82 +120,174 @@ def build_targets(mode, chrom_len, meta):
 
 
 def slice_uniform(regions, k_parts):
-    """Uniform genomic coordinate slicing baseline (Samaddar Alg 2)."""
+    """Uniform genomic coordinate slicing baseline using exact integer divmod."""
+    if k_parts <= 0:
+        raise ValueError("k_parts must be >= 1")
     total_bp = sum(e - s + 1 for _, s, e in regions)
-    target_bp = total_bp / k_parts
+    base_bp, extra = divmod(total_bp, k_parts)
     buckets = [[] for _ in range(k_parts)]
     rem = list(regions)
     idx = 0
     for b in range(k_parts):
-        need = target_bp if b < k_parts - 1 else 10**12
+        need = base_bp + (1 if b < extra else 0)
         while idx < len(rem) and need > 0:
             c, s, e = rem[idx]
             avail = e - s + 1
-            if avail <= need or b == k_parts - 1:
+            if avail <= need:
                 buckets[b].append((c, s, e))
                 need -= avail
                 idx += 1
             else:
-                take = max(1, int(round(need)))
-                buckets[b].append((c, s, s + take - 1))
-                rem[idx] = (c, s + take, e)
+                buckets[b].append((c, s, s + need - 1))
+                rem[idx] = (c, s + need, e)
                 need = 0
     return buckets
 
 
-def load_worker_speeds(loc, n_reds):
-    """Read slave normalized throughput scores from HLPT Stage 1.4 `nodes.tsv`."""
-    nodes_path = os.path.join(loc, "nodes.tsv")
+def _find_header_col(headers, candidates):
+    for cand in candidates:
+        if cand in headers:
+            return headers.index(cand)
+    return None
+
+
+def load_worker_speeds(nodes_file, n_reds):
+    """Read header-aware worker normalized throughput scores from HLPT Stage 1.4 `nodes.tsv`.
+
+    Accepts either a directory containing `nodes.tsv` or a direct path to a `nodes.tsv` file.
+    """
+    if n_reds <= 0:
+        return []
+    nodes_path = os.path.join(nodes_file, "nodes.tsv") if os.path.isdir(nodes_file) else nodes_file
     if not os.path.exists(nodes_path):
         return [1.0] * n_reds
 
-    scores = []
     with open(nodes_path, "r", encoding="utf-8") as f:
-        for i, line in enumerate(f):
-            if i == 0:
+        raw_lines = [line.rstrip("\r\n") for line in f if line.strip()]
+    if len(raw_lines) < 2:
+        return [1.0] * n_reds
+
+    headers = [h.strip().lower() for h in raw_lines[0].split("\t")]
+    host_idx = _find_header_col(headers, ("node", "host", "hostname"))
+    if host_idx is None:
+        host_idx = 0
+
+    score_candidates = []
+    for col_name in ("reads_per_sec", "speed_score", "score"):
+        idx = _find_header_col(headers, (col_name,))
+        if idx is not None:
+            score_candidates.append(idx)
+    if not score_candidates and len(headers) >= 2:
+        score_candidates.append(len(headers) - 1)
+    if not score_candidates:
+        return [1.0] * n_reds
+
+    parsed_rows = []
+    for line in raw_lines[1:]:
+        parts = [p.strip() for p in line.split("\t")]
+        if host_idx >= len(parts):
+            continue
+        name = parts[host_idx]
+        if not name:
+            continue
+        parsed_rows.append((name, parts))
+
+    if not parsed_rows:
+        return [1.0] * n_reds
+
+    non_master = [row for row in parsed_rows if "master" not in row[0].lower()]
+    selected_rows = non_master if non_master else parsed_rows
+
+    scores = []
+    for score_idx in score_candidates:
+        col_scores = []
+        for _, parts in selected_rows:
+            if score_idx >= len(parts):
                 continue
-            parts = line.strip().split("\t")
-            if len(parts) >= 5 and "slave" in parts[0]:
-                scores.append(float(parts[4]))
+            try:
+                val = float(parts[score_idx])
+            except ValueError:
+                continue
+            if math.isfinite(val) and val > 0.0:
+                col_scores.append(val)
+        if col_scores:
+            scores = col_scores
+            break
 
     if not scores:
         return [1.0] * n_reds
     mean_score = sum(scores) / len(scores)
+    if not math.isfinite(mean_score) or mean_score <= 0.0:
+        return [1.0] * n_reds
     norm = [s / mean_score for s in scores]
     return [norm[i % len(norm)] for i in range(n_reds)]
 
 
+def reducer_bin_weight(span_bp, depth_sum, covered_bp=None, sample_scale=1.0):
+    """Post-combiner reducer cost model: covered_bp * (1.0 + log2(1.0 + mean_depth)).
+
+    In-memory mapper combining collapses read depth per coordinate into O(1) distinct keys,
+    so reducer I/O scales with covered reference span rather than raw pileup depth.
+    """
+    span = max(1, int(span_bp))
+    depth = max(0.0, float(depth_sum))
+    if depth <= 0.0 and (covered_bp is None or covered_bp <= 0):
+        return 1
+    scale = max(1.0, float(sample_scale))
+    est_depth_sum = depth * scale
+    est_mean_over_span = est_depth_sum / span
+    if covered_bp is None:
+        cov_bp = span * (1.0 - math.exp(-est_mean_over_span))
+    else:
+        cov_bp = max(0.0, min(float(span), float(covered_bp)))
+    mean_depth = (est_depth_sum / cov_bp) if cov_bp > 0.0 else 0.0
+    return max(1, int(round(cov_bp * (1.0 + math.log2(1.0 + mean_depth)))))
+
+
 def contiguous_prefix_pack(bins, k_parts, speeds=None):
     """Pack ordered probe bins into contiguous buckets weighted by worker speed."""
-    if speeds is None:
+    if k_parts <= 0:
+        raise ValueError("k_parts must be >= 1")
+    if speeds is None or len(speeds) == 0:
         speeds = [1.0] * k_parts
+    elif len(speeds) < k_parts:
+        speeds = [speeds[i % len(speeds)] for i in range(k_parts)]
 
     buckets = [[] for _ in range(k_parts)]
     loads = [0] * k_parts
     idx, n = 0, len(bins)
 
-    for b in range(k_parts):
-        if b == k_parts - 1:
-            while idx < n:
-                buckets[b].append(bins[idx][:3])
-                loads[b] += bins[idx][3]
-                idx += 1
-            break
-
-        rem_w = sum(x[3] for x in bins[idx:])
-        rem_sp = sum(speeds[b:])
-        target_w = rem_w * (speeds[b] / rem_sp)
-        rem_buckets = k_parts - 1 - b
-        cur = 0
-        while idx < n - rem_buckets:
-            w = bins[idx][3]
-            if cur == 0 or abs(cur + w - target_w) <= abs(cur - target_w):
-                buckets[b].append(bins[idx][:3])
-                cur += w
-                idx += 1
-            else:
+    if n <= k_parts:
+        for i in range(n):
+            buckets[i].append(bins[i][:3])
+            loads[i] = bins[i][3]
+    else:
+        for b in range(k_parts):
+            if b == k_parts - 1:
+                while idx < n:
+                    buckets[b].append(bins[idx][:3])
+                    loads[b] += bins[idx][3]
+                    idx += 1
                 break
-        loads[b] = cur
+
+            rem_w = sum(x[3] for x in bins[idx:])
+            rem_sp = sum(speeds[b:])
+            rem_slots = k_parts - b
+            if rem_sp > 0:
+                target_w = rem_w * (speeds[b] / rem_sp)
+            else:
+                target_w = rem_w / rem_slots
+            rem_buckets = k_parts - 1 - b
+            cur = 0
+            while idx < n - rem_buckets:
+                w = bins[idx][3]
+                if cur == 0 or abs(cur + w - target_w) <= abs(cur - target_w):
+                    buckets[b].append(bins[idx][:3])
+                    cur += w
+                    idx += 1
+                else:
+                    break
+            loads[b] = cur
 
     # Merge contiguous neighboring bins so each mapper spawns minimal samtools calls
     merged = []
@@ -152,11 +302,11 @@ def contiguous_prefix_pack(bins, k_parts, speeds=None):
     return merged, loads
 
 
-def plan_adaptive(targets, loc, meta, bam, mode, n_maps, n_reds):
-    """Probe 2% samp.bam coverage via bedcov and build contiguous HLPT splits."""
+def plan_adaptive(targets, loc, meta, bam, mode, n_maps, n_reds, hlpt_pinned=False, use_worker_speeds=None):
+    """Probe 2% samp.bam coverage via bedcov and build decoupled mapper/reducer splits."""
     probe_bins = []
     for c, s, e in targets:
-        step = 2000 if c == "MT" else (100000 if mode == "bench" else max(100000, (e - s + 1) // 200))
+        step = 2000 if c in ("MT", "chrM") else (100000 if mode == "bench" else max(100000, (e - s + 1) // 200))
         pos = s
         while pos <= e:
             pe = min(e, pos + step - 1)
@@ -168,17 +318,38 @@ def plan_adaptive(targets, loc, meta, bam, mode, n_maps, n_reds):
         f.writelines(f"{c}\t{s - 1}\t{e}\n" for c, s, e in probe_bins)
 
     samp_bam = os.path.join(loc, "samp.bam")
-    probe_bam = samp_bam if os.path.exists(samp_bam) else bam
-    cov_out = subprocess.check_output(["samtools", "bedcov", bed_f, probe_bam], text=True)
+    samp_has_index = (
+        os.path.exists(samp_bam + ".bai")
+        or os.path.exists(os.path.splitext(samp_bam)[0] + ".bai")
+    )
+    using_samp = os.path.exists(samp_bam) and samp_has_index
+    if using_samp:
+        bedcov_cmd = ["samtools", "bedcov", bed_f, samp_bam]
+    else:
+        bedcov_cmd = ["samtools", "bedcov", "-Q", "20", bed_f, bam]
+    cov_out = subprocess.check_output(bedcov_cmd, text=True)
 
-    wbins = []
+    sample_scale = 50.0 if using_samp else 1.0
+    map_wbins = []
+    red_wbins = []
     for line in cov_out.strip().splitlines():
         p = line.split("\t")
-        wbins.append((p[0], int(p[1]) + 1, int(p[2]), int(float(p[3])) + 500))
+        chrom = p[0]
+        s = int(p[1]) + 1
+        e = int(p[2])
+        depth_sum = float(p[3])
+        covered_bp = float(p[4]) if len(p) >= 5 else None
+        # Mapper cost scales with raw depth (BAM decompression + CIGAR/MD parsing)
+        map_w = int(depth_sum) + 500
+        # Reducer cost scales with post-combiner unique covered span * (1 + log2(1 + mean_depth))
+        red_w = reducer_bin_weight(e - s + 1, depth_sum, covered_bp=covered_bp, sample_scale=sample_scale)
+        map_wbins.append((chrom, s, e, map_w))
+        red_wbins.append((chrom, s, e, red_w))
 
-    worker_speeds = load_worker_speeds(loc, n_reds)
-    adap_maps, _ = contiguous_prefix_pack(wbins, n_maps)
-    adap_reds, red_est = contiguous_prefix_pack(wbins, n_reds, worker_speeds)
+    apply_speeds = hlpt_pinned if use_worker_speeds is None else bool(use_worker_speeds)
+    red_speeds = load_worker_speeds(loc, n_reds) if apply_speeds else None
+    adap_maps, _ = contiguous_prefix_pack(map_wbins, n_maps)
+    adap_reds, red_est = contiguous_prefix_pack(red_wbins, n_reds, red_speeds)
     return adap_maps, adap_reds, red_est
 
 
@@ -210,7 +381,7 @@ def parse_app_id(txt):
     return m.group(1) if m else ""
 
 
-def record_metrics(kind, meta, wall_sec, mode):
+def record_metrics(kind, meta, wall_sec, mode, n_maps=None, n_reds=None, sample_id="NA12878"):
     """Parse Hadoop counters & reducer sizes; write timing JSON and A/B summary."""
     log_path = os.path.join(meta, f"mr_{kind}.log")
     parts_path = os.path.join(meta, f"parts_{kind}.txt")
@@ -228,13 +399,25 @@ def record_metrics(kind, meta, wall_sec, mode):
     ms = statistics.mean(sizes) if sizes else 1
     sf = round(max(sizes) / ms, 4) if ms > 0 and sizes else 1.0
     cov = round((statistics.stdev(sizes) if len(sizes) > 1 else 0.0) / ms * 100.0, 2) if ms > 0 else 0.0
+    cov_pop = round((statistics.pstdev(sizes) if len(sizes) > 1 else 0.0) / ms * 100.0, 2) if ms > 0 else 0.0
+
+    launched_maps = parse_counter(txt, r"Launched map tasks=(\d+)")
+    launched_reduces = parse_counter(txt, r"Launched reduce tasks=(\d+)")
+    resolved_n_maps = n_maps if n_maps is not None else (launched_maps if launched_maps > 0 else None)
+    resolved_n_reds = n_reds if n_reds is not None else (
+        launched_reduces if launched_reduces > 0 else (len(sizes) if sizes else None)
+    )
 
     rec = {
+        "mode": mode,
+        "n_maps": resolved_n_maps,
+        "n_reds": resolved_n_reds,
+        "sample_id": sample_id,
         "wall_clock_sec": wall_sec,
         "counters": {
             "app_id": parse_app_id(txt),
-            "launched_maps": parse_counter(txt, r"Launched map tasks=(\d+)"),
-            "launched_reduces": parse_counter(txt, r"Launched reduce tasks=(\d+)"),
+            "launched_maps": launched_maps,
+            "launched_reduces": launched_reduces,
             "map_time_ms": parse_counter(txt, r"Total time spent by all maps in occupied slots \(ms\)=(\d+)"),
             "reduce_time_ms": parse_counter(txt, r"Total time spent by all reduces in occupied slots \(ms\)=(\d+)"),
             "map_out_records": parse_counter(txt, r"Map output records=(\d+)"),
@@ -244,6 +427,7 @@ def record_metrics(kind, meta, wall_sec, mode):
         "reducer_part_bytes": sizes,
         "reducer_straggler_factor": sf,
         "reducer_cv_pct": cov,
+        "reducer_cv_pop_pct": cov_pop,
     }
 
     timing_name = "stat_timing.json" if kind == "static" else "adap_timing.json"
@@ -255,16 +439,34 @@ def record_metrics(kind, meta, wall_sec, mode):
         f"\n[{label} DONE] Wall-Clock={wall_sec}s | "
         f"Maps={rec['counters']['map_time_ms']:,}ms | "
         f"Reduces={rec['counters']['reduce_time_ms']:,}ms | "
-        f"CV={cov}% | SF={sf}"
+        f"CV={cov}% (pop={cov_pop}%) | SF={sf}"
     )
 
     stat_file = os.path.join(meta, "stat_timing.json")
     adap_file = os.path.join(meta, "adap_timing.json")
+    timings_file = os.path.join(meta, "mr_timings.json")
     if os.path.exists(stat_file) and os.path.exists(adap_file):
         with open(stat_file, "r", encoding="utf-8") as f:
             st = json.load(f)
         with open(adap_file, "r", encoding="utf-8") as f:
             ad = json.load(f)
+
+        mismatches = []
+        for key in ("mode", "n_maps", "n_reds", "sample_id"):
+            st_val = st.get(key)
+            ad_val = ad.get(key)
+            if st_val is not None and ad_val is not None and st_val != ad_val:
+                mismatches.append(f"{key}: static={st_val!r} vs adaptive={ad_val!r}")
+
+        if mismatches:
+            if os.path.exists(timings_file):
+                os.remove(timings_file)
+            sys.stderr.write(
+                "WARNING: Refusing to merge mr_timings.json due to mismatched run metadata ("
+                + ", ".join(mismatches)
+                + ")\n"
+            )
+            return rec
 
         ad_wall = ad["wall_clock_sec"]
         st_wall = st["wall_clock_sec"]
@@ -280,9 +482,11 @@ def record_metrics(kind, meta, wall_sec, mode):
             "speedup": speedup,
             "reducer_sf_reduction_pct": sf_red,
         }
-        with open(os.path.join(meta, "mr_timings.json"), "w", encoding="utf-8", newline="\n") as f:
+        with open(timings_file, "w", encoding="utf-8", newline="\n") as f:
             json.dump(summary, f, indent=2)
         print(f"=== A/B COMPARISON READY === Static={st_wall}s vs Adaptive={ad_wall}s -> Speedup={speedup}x")
+
+    return rec
 
 
 def main():
@@ -299,6 +503,12 @@ def main():
     parser.add_argument("--nmaps", type=int, default=8, help="Number of mapper splits.")
     parser.add_argument("--nreds", type=int, default=4, help="Number of reducer buckets.")
     parser.add_argument("--wall", type=float, default=0.0, help="Measured wall-clock duration in seconds (--metrics).")
+    parser.add_argument(
+        "--hlpt-pinned",
+        action="store_true",
+        default=False,
+        help="Weight adaptive reducer buckets by HLPT worker speeds (for pinned YARN clusters).",
+    )
     args = parser.parse_args()
 
     os.makedirs(args.meta, exist_ok=True)
@@ -317,7 +527,14 @@ def main():
             print(f"  Static Mapper regions/map : {[len(x) for x in map_splits]}")
         else:
             map_splits, red_splits, red_est = plan_adaptive(
-                targets, args.loc, args.meta, args.bam, args.mode, args.nmaps, args.nreds
+                targets,
+                args.loc,
+                args.meta,
+                args.bam,
+                args.mode,
+                args.nmaps,
+                args.nreds,
+                hlpt_pinned=args.hlpt_pinned,
             )
             write_mr_inputs(args.meta, "adaptive", map_splits, red_splits, args.sample, args.bam)
             print(
@@ -326,7 +543,15 @@ def main():
             )
             print(f"  Adaptive Est Reducer Loads    : {red_est}")
     else:
-        record_metrics(args.metrics, args.meta, args.wall, args.mode)
+        record_metrics(
+            args.metrics,
+            args.meta,
+            args.wall,
+            args.mode,
+            n_maps=args.nmaps,
+            n_reds=args.nreds,
+            sample_id=args.sample,
+        )
 
 
 if __name__ == "__main__":

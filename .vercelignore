@@ -1,0 +1,13 @@
+Phase1/
+Phase2/
+Phase3/
+tests/
+.github/
+dl.sh
+README.md
+.gitignore
+.gitattributes
+*.sh
+*.py
+*.c
+*.java
