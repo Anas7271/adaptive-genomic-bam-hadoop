@@ -4,25 +4,61 @@ let loadedTsvRows = null;
 
 const fmtNum = (n) => Number(n).toLocaleString("en-US");
 
+function escapeHtml(val) {
+  return String(val)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function toFiniteNumber(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function setStatus(message, isError = false) {
+  const textEl = document.getElementById("status-text");
+  const dotEl = document.querySelector("#status-pill .dot");
+  if (textEl) textEl.textContent = message;
+  if (dotEl) {
+    dotEl.classList.toggle("ok", !isError);
+    dotEl.classList.toggle("error", isError);
+  }
+}
+
+function formatChromLabel(chrom) {
+  const c = String(chrom || "").trim();
+  if (!c) return "unknown";
+  if (/^(chr|MT|GL|NC_|hs)/i.test(c)) return c;
+  return `chr${c}`;
+}
+
 async function init() {
+  setupControls();
   try {
     const res = await fetch("data/phase1_verified.json");
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
     DATA = await res.json();
     renderAll();
-    setupControls();
+    startReplay("adaptive");
   } catch (err) {
-    document.getElementById("status-pill").textContent = "Failed to load JSON: " + err.message;
+    setStatus(`Failed to load verified telemetry: ${err.message}`, true);
   }
 }
 
 function renderAll() {
+  if (!DATA) return;
   renderKPIs();
   renderClusterNodes();
   renderABTable();
   renderStage15Chart();
   renderStage13Buckets();
   renderDatasetTables();
-  renderSamaddarSchema();
+  renderProfileSchema();
   renderStorageBars();
   renderWindowChart();
   updateCochranCalc();
@@ -43,21 +79,37 @@ function renderKPIs() {
   document.getElementById("kpi-imbalance").textContent = `${p.imbalanceReductionPct}%`;
   document.getElementById("kpi-imbalance-sub").textContent = `Stage 1.3 SF ${p.staticStragglerFactor} -> ${p.adaptiveStragglerFactor}`;
   document.getElementById("kpi-snappy").textContent = `${s.snappyCompressionRatio}x`;
-  document.getElementById("kpi-snappy-sub").textContent = `${s.rawTsvMb} MB TSV -> ${s.parquetSnappyMb} MB Parquet+Snappy`;
+  document.getElementById("kpi-snappy-sub").textContent = `${s.rawTsvMb.toFixed(1)} MB TSV -> ${s.parquetSnappyMb.toFixed(2)} MB Parquet`;
+
+  const statBtn = document.getElementById("btn-play-stat");
+  const adapBtn = document.getElementById("btn-play-adap");
+  if (statBtn) statBtn.textContent = `Replay Static (${Number(f.staticWallClockSec).toFixed(2)}s)`;
+  if (adapBtn) adapBtn.textContent = `Replay Adaptive (${Number(f.adaptiveWallClockSec).toFixed(2)}s)`;
+
+  const mmM = document.getElementById("mm-makespan");
+  const mmMaps = document.getElementById("mm-maps");
+  const mmReds = document.getElementById("mm-reduces");
+  if (mmM) mmM.textContent = `-${Number(f.makespanReductionPct).toFixed(2)}%`;
+  if (mmMaps) mmMaps.textContent = `-${Number(f.mapTimeReductionPct).toFixed(2)}%`;
+  if (mmReds) mmReds.textContent = `-${Number(f.reduceTimeReductionPct).toFixed(2)}%`;
 }
 
 function renderClusterNodes() {
   const wrap = document.getElementById("cluster-nodes");
   wrap.innerHTML = DATA.cluster.nodes.map((n) => `
-    <div class="card" style="margin-bottom:0">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <strong>${n.name}</strong>
-        <span class="tag real">Score ${n.speedScore}</span>
+    <div class="node-card">
+      <div class="node-top">
+        <span class="node-name">${escapeHtml(n.name)}</span>
+        <span class="pill pill-verified">Score ${escapeHtml(n.speedScore)}</span>
       </div>
-      <div style="font-size:0.8rem;color:var(--muted);margin:4px 0 10px">${n.role}</div>
-      <div style="font-size:0.84rem">CPU: <code>${n.cores} vCPU</code> | RAM: <code>${n.ramMb} MB</code> | Disk: <code>${n.diskGb} GB</code></div>
-      <div style="font-size:0.82rem;color:var(--muted);margin-top:8px">
-        Stage 1.4 HLPT: <strong>${n.hlptPartitions.join(", ")}</strong> (${fmtNum(n.hlptReads)} reads)
+      <div class="node-role">${escapeHtml(n.role)}</div>
+      <div class="node-specs">
+        <span class="node-spec-item">${escapeHtml(n.cores)} vCPU</span>
+        <span class="node-spec-item">${escapeHtml(n.ramMb)} MB RAM</span>
+        <span class="node-spec-item">${escapeHtml(n.diskGb)} GB Disk</span>
+      </div>
+      <div class="node-hlpt">
+        Stage 1.4 HLPT: <strong>${escapeHtml(n.hlptPartitions.join(", "))}</strong> (${fmtNum(n.hlptReads)} reads)
       </div>
     </div>
   `).join("");
@@ -70,120 +122,195 @@ function renderABTable() {
 
   document.getElementById("ab-tbody").innerHTML = `
     <tr>
-      <td>Wall-Clock Makespan (Contiguous p15s vs p15a)</td>
-      <td class="num">${c.staticWallClockSec} s</td>
-      <td class="num"><strong>${c.adaptiveWallClockSec} s</strong></td>
-      <td class="num" style="color:var(--emerald)"><strong>${c.speedup}x (${c.makespanReductionPct}% faster)</strong></td>
+      <td>Wall-Clock Makespan (Contiguous)</td>
+      <td class="num">${escapeHtml(c.staticWallClockSec)} s</td>
+      <td class="num"><strong>${escapeHtml(c.adaptiveWallClockSec)} s</strong></td>
+      <td class="num impact-col impact-pos">${escapeHtml(c.speedup)}x (-${escapeHtml(c.makespanReductionPct)}%)</td>
     </tr>
     <tr>
       <td>All-Maps Occupied Slot Time</td>
       <td class="num">${fmtNum(c.staticMapMs)} ms</td>
       <td class="num"><strong>${fmtNum(c.adaptiveMapMs)} ms</strong></td>
-      <td class="num" style="color:var(--emerald)">-${c.mapTimeReductionPct}% CPU slot time</td>
+      <td class="num impact-col impact-pos">-${escapeHtml(c.mapTimeReductionPct)}% slot time</td>
     </tr>
     <tr>
       <td>All-Reduces Occupied Slot Time</td>
       <td class="num">${fmtNum(c.staticReduceMs)} ms</td>
       <td class="num"><strong>${fmtNum(c.adaptiveReduceMs)} ms</strong></td>
-      <td class="num" style="color:var(--emerald)">-${c.reduceTimeReductionPct}% CPU slot time</td>
+      <td class="num impact-col impact-pos">-${escapeHtml(c.reduceTimeReductionPct)}% slot time</td>
     </tr>
     <tr>
-      <td>Exact &lt;K1R, V1R&gt; Output Rows</td>
+      <td>Exact Base-Profile Output Rows</td>
       <td class="num">${fmtNum(v.staticRows)}</td>
       <td class="num">${fmtNum(v.adaptiveRows)}</td>
-      <td class="num" style="color:var(--cyan)">100.0% Match (SHA-256=${v.sha256Identical})</td>
+      <td class="num impact-col impact-teal">100% (SHA-256=${escapeHtml(v.sha256Identical)})</td>
     </tr>
     <tr>
-      <td>samtools mpileup Ground Truth Match</td>
+      <td>samtools mpileup Ground Truth</td>
       <td class="num">—</td>
       <td class="num">${fmtNum(v.samtoolsConcordanceCount)}</td>
-      <td class="num" style="color:var(--emerald)">100.0% (${v.maxCoverageDiscrepancyReads} discrepancy)</td>
+      <td class="num impact-col impact-pos">${v.samtoolsConcordancePct.toFixed(1)}% (${escapeHtml(v.maxCoverageDiscrepancyReads)} diff)</td>
     </tr>
     <tr>
-      <td>Earlier Fragmented Test (100kb/1kb p15.sh)</td>
-      <td class="num">${frag.staticWallClockSec} s (CV ${frag.staticReducerCvPct}%)</td>
-      <td class="num">${frag.adaptiveWallClockSec} s (CV ${frag.adaptiveReducerCvPct}%)</td>
-      <td class="num" style="color:var(--amber)">${frag.speedup}x (spawn overhead -> fixed in p15a)</td>
+      <td>Earlier Fragmented Test (100kb/1kb)</td>
+      <td class="num">${escapeHtml(frag.staticWallClockSec)} s (CV ${escapeHtml(frag.staticReducerCvPct)}%)</td>
+      <td class="num">${escapeHtml(frag.adaptiveWallClockSec)} s (CV ${escapeHtml(frag.adaptiveReducerCvPct)}%)</td>
+      <td class="num impact-col impact-warn">${escapeHtml(frag.speedup)}x (fixed in p15a)</td>
     </tr>
   `;
 
-  // Reducer bytes vs CPU explanation bars
-  const maxB = Math.max(...c.staticReducerBytes, ...c.adaptiveReducerBytes);
-  const renderByteList = (arr, color) => arr.map((b, i) => `
+  const hdrStat = document.getElementById("hdr-red-static");
+  const hdrAdap = document.getElementById("hdr-red-adap");
+  if (hdrStat) hdrStat.textContent = `Static (SF ${c.staticReducerSf}, CV ${Number(c.staticReducerCvPct).toFixed(1)}%)`;
+  if (hdrAdap) hdrAdap.textContent = `Adaptive (${Number(c.reduceTimeReductionPct).toFixed(1)}% Faster Reduce)`;
+
+  const maxB = Math.max(1, ...c.staticReducerBytes, ...c.adaptiveReducerBytes);
+  const renderByteList = (arr, cls) => arr.map((b, i) => `
     <div class="bar-row">
-      <div class="bar-meta"><span>part-0000${i}</span><span>${(b / (1024*1024)).toFixed(2)} MB</span></div>
-      <div class="bar-track"><div class="bar-fill" style="width:${(b/maxB*100).toFixed(1)}%;background:${color}"></div></div>
+      <div class="bar-meta">
+        <span>part-0000${i}</span>
+        <span>${(b / (1024 * 1024)).toFixed(2)} MiB</span>
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill ${cls}" style="width:${(b / maxB * 100).toFixed(1)}%"></div>
+      </div>
     </div>
   `).join("");
-  document.getElementById("reducer-bytes-static").innerHTML = renderByteList(c.staticReducerBytes, "var(--amber)");
-  document.getElementById("reducer-bytes-adap").innerHTML = renderByteList(c.adaptiveReducerBytes, "var(--cyan)");
+
+  document.getElementById("reducer-bytes-static").innerHTML = renderByteList(c.staticReducerBytes, "fill-amber");
+  document.getElementById("reducer-bytes-adap").innerHTML = renderByteList(c.adaptiveReducerBytes, "fill-accent");
+}
+
+function setupHiDpiCanvas(canvas) {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 10 || rect.height < 10) return null;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cssW = Math.round(rect.width);
+  const cssH = Math.round(rect.height);
+  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, W: cssW, H: cssH };
+}
+
+function drawRoundedTopRect(ctx, x, y, w, h, r) {
+  if (h <= 0) return;
+  const rad = Math.min(r, w / 2, h);
+  ctx.beginPath();
+  ctx.moveTo(x, y + h);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h);
+  ctx.closePath();
+  ctx.fill();
 }
 
 function renderStage15Chart() {
+  if (!DATA) return;
   const canvas = document.getElementById("mr-chart");
-  const ctx = canvas.getContext("2d");
-  const W = canvas.width, H = canvas.height;
+  const setup = setupHiDpiCanvas(canvas);
+  if (!setup) return;
+  const { ctx, W, H } = setup;
   ctx.clearRect(0, 0, W, H);
 
   const c = DATA.stage15Experiments.contiguousFinalRun;
   const f = DATA.stage15Experiments.fragmentedInitialRun;
   const groups = [
-    { label: "Contiguous Makespan (s)", stat: c.staticWallClockSec, adap: c.adaptiveWallClockSec, unit: "s" },
-    { label: "Maps Slot Time (s)", stat: +(c.staticMapMs/1000).toFixed(1), adap: +(c.adaptiveMapMs/1000).toFixed(1), unit: "s" },
-    { label: "Reduces Slot Time (s)", stat: +(c.staticReduceMs/1000).toFixed(1), adap: +(c.adaptiveReduceMs/1000).toFixed(1), unit: "s" },
-    { label: "Fragmented p15 Makespan (s)", stat: f.staticWallClockSec, adap: f.adaptiveWallClockSec, unit: "s" }
+    { lines: ["Contiguous", "Makespan"], stat: c.staticWallClockSec, adap: c.adaptiveWallClockSec },
+    { lines: ["Maps", "Slot Time"], stat: +(c.staticMapMs / 1000).toFixed(1), adap: +(c.adaptiveMapMs / 1000).toFixed(1) },
+    { lines: ["Reduces", "Slot Time"], stat: +(c.staticReduceMs / 1000).toFixed(1), adap: +(c.adaptiveReduceMs / 1000).toFixed(1) },
+    { lines: ["Fragmented", "Makespan"], stat: f.staticWallClockSec, adap: f.adaptiveWallClockSec }
   ];
-  const maxV = Math.max(...groups.flatMap((g) => [g.stat, g.adap])) * 1.15;
 
-  const padL = 54, padR = 20, padT = 32, padB = 46;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
-  ctx.strokeStyle = "#24314a";
+  const maxV = Math.max(1, ...groups.flatMap((g) => [g.stat, g.adap])) * 1.18;
+  const padL = 46, padR = 16, padT = 36, padB = 46;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  // Gridlines & Y-axis ticks
+  ctx.strokeStyle = "#e2e8f0";
   ctx.lineWidth = 1;
+  ctx.font = "11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
   for (let i = 0; i <= 4; i++) {
-    const y = padT + (plotH * i) / 4;
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-    ctx.fillStyle = "#93a4bf"; ctx.font = "11px sans-serif";
-    ctx.fillText(Math.round(maxV * (1 - i / 4)) + "s", 8, y + 4);
+    const y = Math.round(padT + (plotH * i) / 4) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(W - padR, y);
+    ctx.stroke();
+
+    ctx.fillStyle = "#64748b";
+    ctx.textAlign = "right";
+    ctx.fillText(`${Math.round(maxV * (1 - i / 4))}s`, padL - 8, y + 4);
   }
 
+  // Bars & labels
   const gW = plotW / groups.length;
-  const barW = Math.min(44, gW * 0.28);
+  const barW = Math.min(34, Math.max(16, gW * 0.27));
+  const gap = 8;
+
   groups.forEach((g, idx) => {
     const cx = padL + gW * idx + gW / 2;
     const hS = (g.stat / maxV) * plotH;
     const hA = (g.adap / maxV) * plotH;
+    const xS = cx - barW - gap / 2;
+    const xA = cx + gap / 2;
 
-    ctx.fillStyle = "#f59e0b";
-    ctx.fillRect(cx - barW - 4, padT + plotH - hS, barW, hS);
-    ctx.fillStyle = "#22d3ee";
-    ctx.fillRect(cx + 4, padT + plotH - hA, barW, hA);
+    ctx.fillStyle = "#94a3b8";
+    drawRoundedTopRect(ctx, xS, padT + plotH - hS, barW, hS, 4);
 
-    ctx.fillStyle = "#e6edf7"; ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
-    ctx.fillText(g.stat + g.unit, cx - barW/2 - 4, padT + plotH - hS - 6);
-    ctx.fillText(g.adap + g.unit, cx + barW/2 + 4, padT + plotH - hA - 6);
+    ctx.fillStyle = idx === 3 ? "#d97706" : "#0f766e";
+    drawRoundedTopRect(ctx, xA, padT + plotH - hA, barW, hA, 4);
 
-    ctx.fillStyle = "#93a4bf"; ctx.font = "11px sans-serif";
-    ctx.fillText(g.label, cx, H - 16);
+    ctx.textAlign = "center";
+    ctx.font = "600 10px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillStyle = "#475569";
+    ctx.fillText(`${Number(g.stat).toFixed(1)}s`, xS + barW / 2, padT + plotH - hS - 5);
+    ctx.fillStyle = idx === 3 ? "#b45309" : "#0f766e";
+    ctx.fillText(`${Number(g.adap).toFixed(1)}s`, xA + barW / 2, padT + plotH - hA - 5);
+
+    ctx.font = "500 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillStyle = "#334155";
+    g.lines.forEach((line, li) => {
+      ctx.fillText(line, cx, padT + plotH + 16 + li * 14);
+    });
   });
 
   // Legend
   ctx.textAlign = "left";
-  ctx.fillStyle = "#f59e0b"; ctx.fillRect(padL, 8, 12, 12);
-  ctx.fillStyle = "#e6edf7"; ctx.fillText("Static (Samaddar Alg 2)", padL + 18, 18);
-  ctx.fillStyle = "#22d3ee"; ctx.fillRect(padL + 190, 8, 12, 12);
-  ctx.fillStyle = "#e6edf7"; ctx.fillText("Adaptive + HLPT (Ours)", padL + 208, 18);
+  ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillRect(padL, 10, 11, 11);
+  ctx.fillStyle = "#334155";
+  ctx.fillText("Static Baseline", padL + 16, 19);
+
+  ctx.fillStyle = "#0f766e";
+  ctx.fillRect(padL + 116, 10, 11, 11);
+  ctx.fillStyle = "#334155";
+  ctx.fillText("Adaptive + HLPT", padL + 132, 19);
+
+  ctx.fillStyle = "#d97706";
+  ctx.fillRect(padL + 244, 10, 11, 11);
+  ctx.fillStyle = "#334155";
+  ctx.fillText("Fragmented Test", padL + 260, 19);
 }
 
 function renderStage13Buckets() {
   const p = DATA.stage13Partitioning;
-  const maxR = Math.max(...p.buckets.map((b) => b.reads));
+  const maxR = Math.max(1, ...p.buckets.map((b) => b.reads));
   document.getElementById("s13-bars").innerHTML = p.buckets.map((b) => `
     <div class="bar-row">
       <div class="bar-meta">
-        <span><strong>${b.mapper}</strong> <span style="color:var(--muted)">(${b.chroms})</span></span>
-        <span>${fmtNum(b.reads)} reads (<strong>${b.loadPct}%</strong>)</span>
+        <span><strong>${escapeHtml(b.mapper)}</strong> <span class="sub-chrom">(${escapeHtml(b.chroms)})</span></span>
+        <span>${fmtNum(b.reads)} reads (<strong>${escapeHtml(b.loadPct)}%</strong>)</span>
       </div>
-      <div class="bar-track"><div class="bar-fill" style="width:${(b.reads/maxR*100).toFixed(1)}%;background:linear-gradient(90deg,var(--cyan),var(--emerald))"></div></div>
+      <div class="bar-track">
+        <div class="bar-fill fill-accent" style="width:${(b.reads / maxR * 100).toFixed(1)}%"></div>
+      </div>
     </div>
   `).join("");
 }
@@ -191,7 +318,7 @@ function renderStage13Buckets() {
 function renderDatasetTables() {
   document.getElementById("chrom-tbody").innerHTML = DATA.dataset.topChromosomes.map((c) => `
     <tr>
-      <td><code>chr${c.chrom}</code></td>
+      <td><code>${escapeHtml(formatChromLabel(c.chrom))}</code></td>
       <td class="num">${fmtNum(c.lengthBp)} bp</td>
       <td class="num">${fmtNum(c.mappedReads)}</td>
       <td class="num">${fmtNum(c.unmappedReads)}</td>
@@ -199,12 +326,13 @@ function renderDatasetTables() {
   `).join("");
 }
 
-function renderSamaddarSchema() {
-  document.getElementById("schema-tbody").innerHTML = DATA.samaddarSchema.map((s) => `
+function renderProfileSchema() {
+  const rows = DATA.profileSchema || DATA.samaddarSchema || [];
+  document.getElementById("schema-tbody").innerHTML = rows.map((s) => `
     <tr>
-      <td><code>${s.col}</code></td>
-      <td><span class="tag real">${s.group}</span></td>
-      <td>${s.desc}</td>
+      <td><code>${escapeHtml(s.col)}</code></td>
+      <td><span class="pill pill-neutral">${escapeHtml(s.group)}</span></td>
+      <td>${escapeHtml(s.desc)}</td>
     </tr>
   `).join("");
 }
@@ -212,58 +340,81 @@ function renderSamaddarSchema() {
 function renderStorageBars() {
   const s = DATA.storage;
   const items = [
-    { name: "Raw BaseProfiler TSV (18 cols, 5.94M rows)", mb: s.rawTsvMb, ratio: "1.00x (baseline)", color: "var(--muted)" },
-    { name: "Columnar Parquet + Snappy (Phase 2/3 Repo)", mb: s.parquetSnappyMb, ratio: `${s.snappyCompressionRatio}x smaller`, color: "var(--cyan)" },
-    { name: "GZIP Compressed TSV (.tsv.gz)", mb: s.tsvGzMb, ratio: `${(s.rawTsvMb/s.tsvGzMb).toFixed(2)}x smaller`, color: "var(--emerald)" }
+    { name: "Raw Base Profile TSV (18 cols, 5.94M rows)", mb: s.rawTsvMb, ratio: "1.00x baseline", cls: "fill-baseline" },
+    { name: "Columnar Parquet + Snappy (Phase 2/3 Repo)", mb: s.parquetSnappyMb, ratio: `${s.snappyCompressionRatio}x smaller`, cls: "fill-accent" },
+    { name: "GZIP Compressed TSV (.tsv.gz)", mb: s.tsvGzMb, ratio: `${(s.rawTsvMb / s.tsvGzMb).toFixed(2)}x smaller`, cls: "fill-positive" }
   ];
   document.getElementById("storage-bars").innerHTML = items.map((it) => `
     <div class="bar-row">
-      <div class="bar-meta"><span>${it.name}</span><span><strong>${it.mb.toFixed(2)} MB</strong> (${it.ratio})</span></div>
-      <div class="bar-track"><div class="bar-fill" style="width:${(it.mb/s.rawTsvMb*100).toFixed(1)}%;background:${it.color}"></div></div>
+      <div class="bar-meta">
+        <span>${escapeHtml(it.name)}</span>
+        <span><strong>${it.mb.toFixed(2)} MB</strong> (${escapeHtml(it.ratio)})</span>
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill ${it.cls}" style="width:${(it.mb / s.rawTsvMb * 100).toFixed(1)}%"></div>
+      </div>
     </div>
   `).join("");
 }
 
 function renderWindowChart() {
   const canvas = document.getElementById("window-canvas");
-  const ctx = canvas.getContext("2d");
-  const W = canvas.width, H = canvas.height;
+  const setup = setupHiDpiCanvas(canvas);
+  if (!setup) return;
+  const { ctx, W, H } = setup;
   ctx.clearRect(0, 0, W, H);
 
   if (!loadedTsvRows || loadedTsvRows.length === 0) {
-    ctx.fillStyle = "#93a4bf";
-    ctx.font = "13px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Load your real HDFS file `window_analytics_10kb.tsv` (670 windows) using the button above", W / 2, H / 2 - 10);
-    ctx.font = "12px sans-serif";
-    ctx.fillStyle = "#67e8f9";
-    ctx.fillText("Plots real per-10kb Mean Depth & GC% across chr1:2M-3.5M, chr1 centromere, chr20, chr22, MT", W / 2, H / 2 + 16);
+    ctx.fillStyle = "#334155";
+    ctx.font = "600 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Upload HDFS file window_analytics_10kb.tsv using 'Load Telemetry' above", W / 2, H / 2 - 8);
+    ctx.fillStyle = "#64748b";
+    ctx.font = "12px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Visualizes per-10kb mean read depth and GC% across chr1, chr20, chr22, and MT", W / 2, H / 2 + 14);
     return;
   }
 
   const sel = document.getElementById("chrom-select").value;
-  const rows = loadedTsvRows.filter((r) => sel === "ALL" || r.chrom === sel);
+  const rows = loadedTsvRows.filter((r) => (sel === "ALL" || r.chrom === sel) && Number.isFinite(r.depth) && Number.isFinite(r.gc));
   if (!rows.length) return;
 
-  const padL = 52, padR = 48, padT = 28, padB = 34;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
-  const maxD = Math.max(1, ...rows.map((r) => r.depth));
+  const padL = 54, padR = 50, padT = 32, padB = 34;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
 
-  ctx.strokeStyle = "#24314a"; ctx.lineWidth = 1;
-  for (let i = 0; i <= 4; i++) {
-    const y = padT + (plotH * i) / 4;
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-    ctx.fillStyle = "#93a4bf"; ctx.font = "10px sans-serif"; ctx.textAlign = "right";
-    ctx.fillText((maxD * (1 - i / 4)).toFixed(1) + "x", padL - 6, y + 3);
-    ctx.textAlign = "left";
-    ctx.fillText(Math.round(100 * (1 - i / 4)) + "%", W - padR + 6, y + 3);
+  let maxD = 1;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].depth > maxD) maxD = rows[i].depth;
   }
+
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.lineWidth = 1;
+  ctx.font = "10.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  for (let i = 0; i <= 4; i++) {
+    const y = Math.round(padT + (plotH * i) / 4) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(W - padR, y);
+    ctx.stroke();
+
+    ctx.fillStyle = "#0f766e";
+    ctx.textAlign = "right";
+    ctx.fillText(`${(maxD * (1 - i / 4)).toFixed(1)}x`, padL - 8, y + 3);
+
+    ctx.fillStyle = "#b45309";
+    ctx.textAlign = "left";
+    ctx.fillText(`${Math.round(100 * (1 - i / 4))}%`, W - padR + 8, y + 3);
+  }
+
+  const xAt = (i) => rows.length === 1 ? padL + plotW / 2 : padL + (i / (rows.length - 1)) * plotW;
 
   // Depth line
   ctx.beginPath();
-  ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 1.8;
+  ctx.strokeStyle = "#0f766e";
+  ctx.lineWidth = 1.9;
   rows.forEach((r, i) => {
-    const x = padL + (i / Math.max(1, rows.length - 1)) * plotW;
+    const x = xAt(i);
     const y = padT + plotH - (r.depth / maxD) * plotH;
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   });
@@ -271,118 +422,171 @@ function renderWindowChart() {
 
   // GC% line
   ctx.beginPath();
-  ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 1.3;
+  ctx.strokeStyle = "#d97706";
+  ctx.lineWidth = 1.4;
   rows.forEach((r, i) => {
-    const x = padL + (i / Math.max(1, rows.length - 1)) * plotW;
-    const y = padT + plotH - (r.gc / 100) * plotH;
+    const x = xAt(i);
+    const y = padT + plotH - (Math.min(100, Math.max(0, r.gc)) / 100) * plotH;
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   });
   ctx.stroke();
 
+  if (rows.length === 1) {
+    const x = xAt(0);
+    ctx.fillStyle = "#0f766e";
+    ctx.beginPath(); ctx.arc(x, padT + plotH - (rows[0].depth / maxD) * plotH, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#d97706";
+    ctx.beginPath(); ctx.arc(x, padT + plotH - (rows[0].gc / 100) * plotH, 4, 0, Math.PI * 2); ctx.fill();
+  }
+
   ctx.textAlign = "left";
-  ctx.fillStyle = "#22d3ee"; ctx.fillText(`Depth (max ${maxD.toFixed(1)}x)`, padL, 16);
-  ctx.fillStyle = "#f59e0b"; ctx.fillText(`GC% (${rows.length} windows)`, padL + 150, 16);
+  ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#0f766e";
+  ctx.fillText(`Mean Depth (max ${maxD.toFixed(1)}x)`, padL, 18);
+  ctx.fillStyle = "#b45309";
+  ctx.fillText(`GC% (${fmtNum(rows.length)} windows)`, padL + 165, 18);
 }
 
 function startReplay(mode) {
+  if (!DATA) return;
   if (replayTimer) clearInterval(replayTimer);
+
   const c = DATA.stage15Experiments.contiguousFinalRun;
   const targetClock = mode === "static" ? c.staticWallClockSec : c.adaptiveWallClockSec;
+  const maxClock = Math.max(c.staticWallClockSec, c.adaptiveWallClockSec, 1);
   const mapTarget = mode === "static" ? c.staticMapMs : c.adaptiveMapMs;
   const redTarget = mode === "static" ? c.staticReduceMs : c.adaptiveReduceMs;
   const redBytes = mode === "static" ? c.staticReducerBytes : c.adaptiveReducerBytes;
-  const maxBytes = Math.max(...c.staticReducerBytes, ...c.adaptiveReducerBytes);
+  const modeMaxBytes = Math.max(1, ...redBytes);
 
-  // Scale reducer slot finish fractions proportionally (adaptive reduces earlier & faster)
   const slotsWrap = document.getElementById("replay-slots");
-  let tick = 0;
-  const totalTicks = 45;
+  const fillCls = mode === "static" ? "fill-amber" : "fill-accent";
 
-  const renderFrame = (frac) => {
+  // Build slot cards once, then update widths & text smoothly in-place
+  const reducerCards = redBytes.map((b, i) => {
+    const host = i % 2 === 0 ? "slave1" : "slave2";
+    return `
+      <div class="slot-box">
+        <div class="slot-head"><span>Reducer ${i} (${host})</span><span id="rp-red-pct-${i}">0%</span></div>
+        <div class="bar-track"><div class="bar-fill ${fillCls}" id="rp-red-bar-${i}" style="width:0%"></div></div>
+        <div class="slot-sub">Output: ${(b / (1024 * 1024)).toFixed(2)} MiB</div>
+      </div>
+    `;
+  }).join("");
+
+  slotsWrap.innerHTML = `
+    <div class="slot-box">
+      <div class="slot-head"><span>8 Map Tasks (workers)</span><span id="rp-map-pct">0%</span></div>
+      <div class="bar-track"><div class="bar-fill fill-baseline" id="rp-map-bar" style="width:0%"></div></div>
+      <div class="slot-sub" id="rp-map-sum">Slot Sum: 0 ms</div>
+    </div>
+    ${reducerCards}
+  `;
+
+  // Proportional duration so faster Adaptive run visibly finishes sooner
+  const totalTicks = Math.max(20, Math.round(48 * (targetClock / maxClock)));
+  let tick = 0;
+
+  const updateFrame = (frac) => {
     const curSec = (targetClock * frac).toFixed(2);
     document.getElementById("replay-clock").textContent = `${curSec} s / ${targetClock} s`;
     const mapPct = Math.min(100, Math.round((frac / 0.58) * 100));
     const redBaseFrac = Math.max(0, (frac - 0.35) / 0.65);
 
-    const redHtml = redBytes.map((b, i) => {
-      // Simulate realistic straggler lag in Static based on actual uneven bytes
-      const weight = mode === "static" ? (0.45 + 0.55 * (b / maxBytes)) : 0.96;
-      const pct = Math.min(100, Math.round((redBaseFrac / weight) * 100));
-      return `
-        <div class="slot-box">
-          <div class="stitle"><span>Reducer ${i} (${i < 2 ? "slave1" : "slave2"})</span><span>${pct}%</span></div>
-          <div class="bar-track" style="margin-top:6px"><div class="bar-fill" style="width:${pct}%;background:${mode === "static" ? "var(--amber)" : "var(--cyan)"}"></div></div>
-          <div style="font-size:0.74rem;color:var(--muted);margin-top:5px">Out: ${(b/(1024*1024)).toFixed(2)} MB</div>
-        </div>
-      `;
-    }).join("");
+    document.getElementById("rp-map-pct").textContent = `${mapPct}%`;
+    document.getElementById("rp-map-bar").style.width = `${mapPct}%`;
+    document.getElementById("rp-map-sum").textContent = `Slot Sum: ${fmtNum(Math.round(mapTarget * (mapPct / 100)))} ms`;
 
-    slotsWrap.innerHTML = `
-      <div class="slot-box">
-        <div class="stitle"><span>8 Map Tasks (slaves)</span><span>${mapPct}%</span></div>
-        <div class="bar-track" style="margin-top:6px"><div class="bar-fill" style="width:${mapPct}%;background:var(--indigo)"></div></div>
-        <div style="font-size:0.74rem;color:var(--muted);margin-top:5px">Slot Sum: ${fmtNum(Math.round(mapTarget * (mapPct/100)))} ms</div>
-      </div>
-      ${redHtml}
-    `;
+    redBytes.forEach((b, i) => {
+      const weight = mode === "static" ? (0.45 + 0.55 * (b / modeMaxBytes)) : 0.96;
+      const pct = Math.min(100, Math.round((redBaseFrac / weight) * 100));
+      const pctEl = document.getElementById(`rp-red-pct-${i}`);
+      const barEl = document.getElementById(`rp-red-bar-${i}`);
+      if (pctEl) pctEl.textContent = `${pct}%`;
+      if (barEl) barEl.style.width = `${pct}%`;
+    });
+
     document.getElementById("replay-red-sum").textContent = `${fmtNum(Math.round(redTarget * Math.min(1, redBaseFrac)))} ms`;
   };
 
-  renderFrame(0);
+  updateFrame(0);
   replayTimer = setInterval(() => {
     tick++;
-    renderFrame(tick / totalTicks);
-    if (tick >= totalTicks) clearInterval(replayTimer);
-  }, 55);
+    updateFrame(Math.min(1, tick / totalTicks));
+    if (tick >= totalTicks) {
+      clearInterval(replayTimer);
+      replayTimer = null;
+    }
+  }, 50);
 }
 
 function updateCochranCalc() {
   const z = parseFloat(document.getElementById("sl-z").value);
   const e = parseFloat(document.getElementById("sl-err").value);
   const n0 = Math.ceil((z * z * 0.25) / (e * e));
-  const windows = 30000;
-  const totalReads = 55000000;
-  const needed = windows * 40;
-  const pct = (needed / totalReads) * 100;
+  const totalReads = DATA
+    ? DATA.stage13Partitioning.buckets.reduce((acc, b) => acc + b.reads, 0)
+    : 171503169;
+  const strata = 200;
+  const totalSampled = n0 * strata;
+  const pct = Math.min(100, (totalSampled / totalReads) * 100);
 
-  document.getElementById("val-err").textContent = (e * 100).toFixed(1) + "%";
+  document.getElementById("val-err").textContent = `${(e * 100).toFixed(1)}%`;
   document.getElementById("cochran-n0").textContent = fmtNum(n0);
-  document.getElementById("cochran-pct").textContent = `${pct.toFixed(2)}% (~2% target)`;
+  document.getElementById("cochran-pct").textContent = `${pct.toFixed(2)}% (${fmtNum(totalSampled)} reads)`;
 }
 
 function updateHlptWhatIf() {
+  if (!DATA) return;
   const s1 = parseFloat(document.getElementById("sl-n1").value);
   const s2 = parseFloat(document.getElementById("sl-n2").value);
   const s3 = parseFloat(document.getElementById("sl-n3").value);
-  document.getElementById("val-n1").textContent = s1.toFixed(1) + "x";
-  document.getElementById("val-n2").textContent = s2.toFixed(1) + "x";
-  document.getElementById("val-n3").textContent = s3.toFixed(1) + "x";
+  document.getElementById("val-n1").textContent = `${s1.toFixed(1)}x`;
+  document.getElementById("val-n2").textContent = `${s2.toFixed(1)}x`;
+  document.getElementById("val-n3").textContent = `${s3.toFixed(1)}x`;
 
+  const baseScores = DATA.cluster.nodes.map((n) => toFiniteNumber(n.speedScore, 7.83) * 1000);
+  const mults = [s1, s2, s3];
+  const nodes = DATA.cluster.nodes.map((n, idx) => ({
+    label: idx === 0 ? "Master" : `Slave ${idx}`,
+    mult: mults[idx],
+    effSpeed: baseScores[idx] * mults[idx],
+    hlptLoad: 0,
+    rrLoad: 0,
+    assigned: []
+  }));
+
+  // Sort nodes descending by effective speed to match Stage 1.4 s4_hlpt_scheduler.py
+  const sortedNodes = nodes.slice().sort((a, b) => b.effSpeed - a.effSpeed);
   const buckets = DATA.stage13Partitioning.buckets.slice().sort((a, b) => b.reads - a.reads);
-  const speeds = [s1, s2, s3];
-  const hlptLoads = [0, 0, 0], rrLoads = [0, 0, 0];
-  const hlptAssign = [[], [], []];
 
   buckets.forEach((bk, idx) => {
-    // Round-robin ignores node speed
-    rrLoads[idx % 3] += bk.reads / (speeds[idx % 3] * 7830);
-    // HLPT picks node minimizing finish time = load + reads / speed
-    let best = 0, bestFin = Infinity;
-    for (let m = 0; m < 3; m++) {
-      const fin = hlptLoads[m] + bk.reads / (speeds[m] * 7830);
-      if (fin < bestFin) { bestFin = fin; best = m; }
+    const rrNode = sortedNodes[idx % sortedNodes.length];
+    rrNode.rrLoad += bk.reads / rrNode.effSpeed;
+
+    let best = sortedNodes[0];
+    let bestFin = Infinity;
+    for (const nd of sortedNodes) {
+      const fin = nd.hlptLoad + bk.reads / nd.effSpeed;
+      if (fin < bestFin) {
+        bestFin = fin;
+        best = nd;
+      }
     }
-    hlptLoads[best] = bestFin;
-    hlptAssign[best].push(bk.mapper);
+    best.hlptLoad = bestFin;
+    best.assigned.push(bk.mapper);
   });
 
-  const rrMax = Math.max(...rrLoads), hlptMax = Math.max(...hlptLoads);
+  const rrMax = Math.max(...nodes.map((n) => n.rrLoad));
+  const hlptMax = Math.max(...nodes.map((n) => n.hlptLoad));
   const sp = (rrMax / hlptMax).toFixed(3);
+  const summary = nodes
+    .map((n) => `${escapeHtml(n.label)} (${n.mult.toFixed(1)}x): ${escapeHtml(n.assigned.join(", ") || "—")}`)
+    .join(" · ");
+
   document.getElementById("hlpt-whatif-out").innerHTML = `
-    <div>Round-Robin Makespan: <strong>${rrMax.toFixed(1)}</strong> | HLPT Makespan: <strong style="color:var(--emerald)">${hlptMax.toFixed(1)}</strong> | Speedup: <strong style="color:var(--cyan)">${sp}x</strong></div>
-    <div style="font-size:0.8rem;color:var(--muted);margin-top:6px">
-      Master (${s1}x): ${hlptAssign[0].join(", ") || "—"} | Slave1 (${s2}x): ${hlptAssign[1].join(", ") || "—"} | Slave2 (${s3}x): ${hlptAssign[2].join(", ") || "—"}
-    </div>
+    <div>Round-Robin: <strong>${rrMax.toFixed(1)} u</strong> · HLPT Makespan: <strong class="impact-pos">${hlptMax.toFixed(1)} u</strong> · Speedup: <strong class="impact-teal">${sp}x</strong></div>
+    <div style="font-size:0.79rem;color:var(--muted);margin-top:6px">${summary}</div>
   `;
 }
 
@@ -393,22 +597,38 @@ function updateJpCalc() {
   document.getElementById("val-mq").textContent = mq;
 
   const jp = Math.pow(10, -sq / 10) * Math.pow(10, -mq / 10);
-  const qInt = Math.min(sq + mq, 40);
-  const bin = qInt <= 10 ? 0 : qInt <= 20 ? 1 : qInt <= 30 ? 2 : 3;
+  const qSum = sq + mq;
+  const bin = qSum <= 10 ? 0 : qSum <= 20 ? 1 : qSum <= 30 ? 2 : 3;
   document.getElementById("jp-out").innerHTML = `
-    JP = <code>${jp.toExponential(2)}</code> | Phred Q<sub>int</sub> = <code>${sq + mq}</code> (capped ${qInt}) → Discrete Category: <strong style="color:var(--cyan)">qual${bin}</strong>
+    JP = <code>${jp.toExponential(2)}</code> · Integrated Phred Q = <code>${qSum}</code> → Discrete Bin: <strong class="impact-teal">qual${bin}</strong>
   `;
 }
 
+function activateTab(tabName) {
+  const tabs = document.querySelectorAll(".tab");
+  const panels = document.querySelectorAll(".panel");
+  tabs.forEach((b) => {
+    const isActive = b.dataset.tab === tabName;
+    b.classList.toggle("active", isActive);
+    b.setAttribute("aria-selected", String(isActive));
+    b.setAttribute("tabindex", isActive ? "0" : "-1");
+  });
+  panels.forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
+  if (tabName === "cluster") requestAnimationFrame(renderStage15Chart);
+  if (tabName === "baseprofiler") requestAnimationFrame(renderWindowChart);
+}
+
 function setupControls() {
-  document.querySelectorAll(".tab").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
-      btn.classList.add("active");
-      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
-      if (btn.dataset.tab === "cluster") renderStage15Chart();
-      if (btn.dataset.tab === "baseprofiler") renderWindowChart();
+  const tabButtons = Array.from(document.querySelectorAll(".tab"));
+  tabButtons.forEach((btn, idx) => {
+    btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+    btn.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        const nextIdx = (idx + (e.key === "ArrowRight" ? 1 : -1) + tabButtons.length) % tabButtons.length;
+        tabButtons[nextIdx].focus();
+        activateTab(tabButtons[nextIdx].dataset.tab);
+      }
     });
   });
 
@@ -420,62 +640,106 @@ function setupControls() {
   ["sl-sq", "sl-mq"].forEach((id) => document.getElementById(id).addEventListener("input", updateJpCalc));
   document.getElementById("chrom-select").addEventListener("change", renderWindowChart);
 
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      renderStage15Chart();
+      renderWindowChart();
+    }, 100);
+  });
+
   document.getElementById("cluster-file-input").addEventListener("change", (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
-      const txt = ev.target.result;
-      if (file.name.endsWith(".json")) {
+      const txt = String(ev.target.result || "");
+      if (file.name.toLowerCase().endsWith(".json")) {
         try {
           const obj = JSON.parse(txt);
-          if (obj.stage_1_5_hadoop_mapreduce && obj.stage_1_6_verification) {
-            const mr = obj.stage_1_5_hadoop_mapreduce;
-            const ver = obj.stage_1_6_verification;
-            const c = DATA.stage15Experiments.contiguousFinalRun;
-            c.staticWallClockSec = mr.static_samaddar.wall_clock_sec;
-            c.adaptiveWallClockSec = mr.adaptive_proposed.wall_clock_sec;
-            c.speedup = mr.speedup;
-            c.staticMapMs = mr.static_samaddar.counters.map_time_ms;
-            c.adaptiveMapMs = mr.adaptive_proposed.counters.map_time_ms;
-            c.staticReduceMs = mr.static_samaddar.counters.reduce_time_ms;
-            c.adaptiveReduceMs = mr.adaptive_proposed.counters.reduce_time_ms;
-            c.staticReducerBytes = mr.static_samaddar.reducer_part_bytes;
-            c.adaptiveReducerBytes = mr.adaptive_proposed.reducer_part_bytes;
-            DATA.stage16Verification.staticRows = ver.static_vs_adaptive.static_rows;
-            DATA.stage16Verification.adaptiveRows = ver.static_vs_adaptive.adaptive_rows;
-            DATA.stage16Verification.samtoolsConcordanceCount = ver.samtools_mpileup_ground_truth.exact_coverage_matches;
-            renderAll();
-            document.getElementById("status-pill").textContent = `Loaded live JSON: ${file.name}`;
+          const mr = obj.stage_1_5_hadoop_mapreduce;
+          const ver = obj.stage_1_6_verification;
+          if (!mr || !mr.static_samaddar || !mr.adaptive_proposed || !ver) {
+            setStatus(`Unsupported JSON schema in ${file.name}`, true);
+            return;
           }
+          const c = DATA.stage15Experiments.contiguousFinalRun;
+          c.staticWallClockSec = toFiniteNumber(mr.static_samaddar.wall_clock_sec, c.staticWallClockSec);
+          c.adaptiveWallClockSec = toFiniteNumber(mr.adaptive_proposed.wall_clock_sec, c.adaptiveWallClockSec);
+          c.speedup = toFiniteNumber(mr.speedup, +(c.staticWallClockSec / Math.max(0.01, c.adaptiveWallClockSec)).toFixed(4));
+          c.makespanReductionPct = +(((c.staticWallClockSec - c.adaptiveWallClockSec) / Math.max(0.01, c.staticWallClockSec)) * 100).toFixed(2);
+          if (mr.static_samaddar.counters && mr.adaptive_proposed.counters) {
+            c.staticMapMs = toFiniteNumber(mr.static_samaddar.counters.map_time_ms, c.staticMapMs);
+            c.adaptiveMapMs = toFiniteNumber(mr.adaptive_proposed.counters.map_time_ms, c.adaptiveMapMs);
+            c.staticReduceMs = toFiniteNumber(mr.static_samaddar.counters.reduce_time_ms, c.staticReduceMs);
+            c.adaptiveReduceMs = toFiniteNumber(mr.adaptive_proposed.counters.reduce_time_ms, c.adaptiveReduceMs);
+            c.mapTimeReductionPct = +(((c.staticMapMs - c.adaptiveMapMs) / Math.max(1, c.staticMapMs)) * 100).toFixed(2);
+            c.reduceTimeReductionPct = +(((c.staticReduceMs - c.adaptiveReduceMs) / Math.max(1, c.staticReduceMs)) * 100).toFixed(2);
+          }
+          if (Array.isArray(mr.static_samaddar.reducer_part_bytes)) {
+            c.staticReducerBytes = mr.static_samaddar.reducer_part_bytes.map((x) => toFiniteNumber(x, 0));
+          }
+          if (Array.isArray(mr.adaptive_proposed.reducer_part_bytes)) {
+            c.adaptiveReducerBytes = mr.adaptive_proposed.reducer_part_bytes.map((x) => toFiniteNumber(x, 0));
+          }
+          if (ver.static_vs_adaptive) {
+            DATA.stage16Verification.staticRows = toFiniteNumber(ver.static_vs_adaptive.static_rows, DATA.stage16Verification.staticRows);
+            DATA.stage16Verification.adaptiveRows = toFiniteNumber(ver.static_vs_adaptive.adaptive_rows, DATA.stage16Verification.adaptiveRows);
+            if (typeof ver.static_vs_adaptive.sha256_identical === "boolean") {
+              DATA.stage16Verification.sha256Identical = ver.static_vs_adaptive.sha256_identical;
+            }
+          }
+          if (ver.samtools_mpileup_ground_truth) {
+            DATA.stage16Verification.samtoolsConcordanceCount = toFiniteNumber(ver.samtools_mpileup_ground_truth.exact_coverage_matches, DATA.stage16Verification.samtoolsConcordanceCount);
+            DATA.stage16Verification.samtoolsConcordancePct = toFiniteNumber(ver.samtools_mpileup_ground_truth.concordance_pct, DATA.stage16Verification.samtoolsConcordancePct);
+            DATA.stage16Verification.maxCoverageDiscrepancyReads = toFiniteNumber(ver.samtools_mpileup_ground_truth.max_abs_diff, DATA.stage16Verification.maxCoverageDiscrepancyReads);
+          }
+          renderAll();
+          startReplay("adaptive");
+          setStatus(`Loaded live JSON: ${file.name}`);
         } catch (err) {
-          alert("Could not parse JSON: " + err.message);
+          setStatus(`Invalid JSON (${file.name}): ${err.message}`, true);
         }
       } else {
-        // Parse window_analytics_10kb.tsv
         const lines = txt.trim().split(/\r?\n/);
         const rows = [];
         const chroms = new Set();
-        for (let i = 1; i < lines.length; i++) {
+        for (let i = 0; i < lines.length; i++) {
           const cols = lines[i].split("\t");
-          if (cols.length >= 6) {
-            chroms.add(cols[0]);
-            rows.push({ chrom: cols[0], start: +cols[1], depth: +cols[4], gc: +cols[5] });
-          }
+          if (cols.length < 6) continue;
+          const start = Number(cols[1]);
+          const depth = Number(cols[4]);
+          const gc = Number(cols[5]);
+          if (i === 0 && (!Number.isFinite(start) || !Number.isFinite(depth))) continue;
+          if (!Number.isFinite(depth) || !Number.isFinite(gc)) continue;
+          chroms.add(cols[0]);
+          rows.push({ chrom: cols[0], start, depth, gc });
+        }
+        if (rows.length === 0) {
+          setStatus(`No valid 10-kb window rows found in ${file.name}`, true);
+          return;
         }
         loadedTsvRows = rows;
         const sel = document.getElementById("chrom-select");
-        sel.innerHTML = `<option value="ALL">All (${rows.length} windows)</option>` +
-          Array.from(chroms).map((ch) => `<option value="${ch}">chr${ch}</option>`).join("");
-        document.getElementById("status-pill").textContent = `Loaded ${rows.length} real 10-kb windows from ${file.name}`;
-        document.querySelector('[data-tab="baseprofiler"]').click();
-        renderWindowChart();
+        sel.textContent = "";
+        const allOpt = document.createElement("option");
+        allOpt.value = "ALL";
+        allOpt.textContent = `All (${fmtNum(rows.length)} windows)`;
+        sel.appendChild(allOpt);
+        Array.from(chroms).forEach((ch) => {
+          const opt = document.createElement("option");
+          opt.value = ch;
+          opt.textContent = formatChromLabel(ch);
+          sel.appendChild(opt);
+        });
+        setStatus(`Loaded ${fmtNum(rows.length)} real 10-kb windows from ${file.name}`);
+        activateTab("baseprofiler");
       }
+      e.target.value = "";
     };
     reader.readAsText(file);
   });
-
-  startReplay("adaptive");
 }
 
 window.addEventListener("DOMContentLoaded", init);
