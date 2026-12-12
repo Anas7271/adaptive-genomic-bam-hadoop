@@ -1,0 +1,36 @@
+{
+  "n_mappers": 6,
+  "total_reads": 171503169,
+  "adaptive": {
+    "loads": [
+      28496699,
+      28496247,
+      28496492,
+      28676066,
+      28841048,
+      28496617
+    ],
+    "mean_load": 28583862.0,
+    "std_load": 145028.0,
+    "straggler_factor": 1.009,
+    "imbalance_pct": 1.21
+  },
+  "static_baseline": {
+    "loads": [
+      131246153,
+      39632802,
+      459914,
+      102067,
+      45357,
+      16876
+    ],
+    "mean_load": 28583862.0,
+    "std_load": 52714918.0,
+    "straggler_factor": 4.5916,
+    "imbalance_pct": 459.1
+  },
+  "improvement": {
+    "sf_reduction_pct": 78.03,
+    "imbalance_reduction_pct": 99.74
+  }
+}

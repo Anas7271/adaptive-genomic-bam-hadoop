@@ -1,0 +1,62 @@
+{
+  "phase1_summary": "Adaptive Partitioning + HLPT Scheduling",
+  "nodes": [
+    {
+      "name": "hadoop-master",
+      "speed_score": 7.83,
+      "assigned_partitions": [
+        "mapper_5",
+        "mapper_2"
+      ],
+      "total_reads": 57337295,
+      "est_time_units": 7322.77
+    },
+    {
+      "name": "hadoop-slave1",
+      "speed_score": 7.83,
+      "assigned_partitions": [
+        "mapper_4",
+        "mapper_3"
+      ],
+      "total_reads": 57172558,
+      "est_time_units": 7301.73
+    },
+    {
+      "name": "hadoop-slave2",
+      "speed_score": 7.83,
+      "assigned_partitions": [
+        "mapper_1",
+        "mapper_6"
+      ],
+      "total_reads": 56993316,
+      "est_time_units": 7278.84
+    }
+  ],
+  "hlpt_scheduling": {
+    "makespan": 7322.77,
+    "straggler_factor": 1.003,
+    "node_times": [
+      7322.77,
+      7301.73,
+      7278.84
+    ]
+  },
+  "static_scheduling": {
+    "makespan": 7322.82,
+    "straggler_factor": 1.003,
+    "node_times": [
+      7322.82,
+      7301.73,
+      7278.79
+    ]
+  },
+  "comparison": {
+    "speedup": 1.0,
+    "makespan_reduction_pct": 0.0
+  },
+  "partitioning_from_p13": {
+    "adaptive_sf": 1.009,
+    "static_sf": 4.5916,
+    "imbalance_reduction": "99.74%"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "raw_tsv_bytes": 310480376,
+  "gzip_tsv_bytes": 23278409,
+  "parquet_snappy_bytes": 43964572,
+  "snappy_compression_ratio": 7.06
+}

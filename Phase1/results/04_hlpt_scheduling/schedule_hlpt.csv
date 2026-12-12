@@ -1,0 +1,4 @@
+node,speed_score,partitions,total_reads,est_time
+hadoop-master,7.83,"mapper_5,mapper_2",57337295,7322.77
+hadoop-slave1,7.83,"mapper_4,mapper_3",57172558,7301.73
+hadoop-slave2,7.83,"mapper_1,mapper_6",56993316,7278.84

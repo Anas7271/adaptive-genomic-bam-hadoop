@@ -1,0 +1,4 @@
+node,cores,ram_mb,disk_gb,speed_score
+hadoop-master,2,3913,146,7.83
+hadoop-slave1,2,3913,146,7.83
+hadoop-slave2,2,3913,146,7.83

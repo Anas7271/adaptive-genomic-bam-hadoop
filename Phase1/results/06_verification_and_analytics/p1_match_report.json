@@ -1,0 +1,30 @@
+{
+  "static_vs_adaptive": {
+    "static_rows": 5939854,
+    "adaptive_rows": 5939854,
+    "unique_keys": 5939854,
+    "exact_all_col_matches": 5939854,
+    "match_pct": 100.0,
+    "static_sha256": "7733407471f3db29a4c8d23986e5668988017532166611f15bf45076bbfe602f",
+    "adaptive_sha256": "7733407471f3db29a4c8d23986e5668988017532166611f15bf45076bbfe602f",
+    "sha256_identical": true,
+    "sample_diffs": []
+  },
+  "samaddar_alg3_invariants": {
+    "static_conservation_passed": "5939854/5939854",
+    "adaptive_conservation_passed": "5939854/5939854"
+  },
+  "samtools_mpileup_ground_truth": {
+    "positions_checked": 5939854,
+    "exact_coverage_matches": 5939854,
+    "concordance_pct": 100.0,
+    "max_abs_diff": 0,
+    "sample_mismatches": []
+  },
+  "samaddar_fig7_query_1_2100kb_3100kb": {
+    "windows_evaluated": 95,
+    "mean_depth": 3.52,
+    "max_window_depth": 6.169,
+    "mean_gc_pct": 56.53
+  }
+}

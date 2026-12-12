@@ -1,0 +1,47 @@
+{
+  "mode": "merged_in_p16",
+  "static_samaddar": {
+    "wall_clock_sec": 256.626,
+    "counters": {
+      "app_id": "application_1796997511648_0002",
+      "launched_maps": 12,
+      "launched_reduces": 4,
+      "map_time_ms": 504584,
+      "reduce_time_ms": 651959,
+      "map_out_records": 6069234,
+      "reduce_out_records": 5939854,
+      "shuffled_bytes": 204928043
+    },
+    "reducer_part_bytes": [
+      83203522,
+      13175720,
+      115698802,
+      98402332
+    ],
+    "reducer_straggler_factor": 1.4906,
+    "reducer_cv_pct": 57.93
+  },
+  "adaptive_proposed": {
+    "wall_clock_sec": 117.015,
+    "counters": {
+      "app_id": "application_1796997511648_0001",
+      "launched_maps": 8,
+      "launched_reduces": 4,
+      "map_time_ms": 298489,
+      "reduce_time_ms": 192483,
+      "map_out_records": 6069262,
+      "reduce_out_records": 5939854,
+      "shuffled_bytes": 204929037
+    },
+    "reducer_part_bytes": [
+      154505562,
+      149732302,
+      5685194,
+      557318
+    ],
+    "reducer_straggler_factor": 1.9905,
+    "reducer_cv_pct": 110.89
+  },
+  "speedup": 2.1931,
+  "reducer_sf_reduction_pct": -33.54
+}

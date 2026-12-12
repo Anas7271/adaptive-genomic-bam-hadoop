@@ -1,0 +1,21 @@
+{
+  "wall_clock_sec": 117.015,
+  "counters": {
+    "app_id": "application_1796997511648_0001",
+    "launched_maps": 8,
+    "launched_reduces": 4,
+    "map_time_ms": 298489,
+    "reduce_time_ms": 192483,
+    "map_out_records": 6069262,
+    "reduce_out_records": 5939854,
+    "shuffled_bytes": 204929037
+  },
+  "reducer_part_bytes": [
+    154505562,
+    149732302,
+    5685194,
+    557318
+  ],
+  "reducer_straggler_factor": 1.9905,
+  "reducer_cv_pct": 110.89
+}

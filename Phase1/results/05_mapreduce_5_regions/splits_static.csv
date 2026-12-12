@@ -1,0 +1,9 @@
+split_id,map_bucket,sample_id,bam_path,regions
+S_00,0,NA12878,/home/anasahmad7271nal/genomic_data/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam,1:2000000-3189571
+S_01,1,NA12878,/home/anasahmad7271nal/genomic_data/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam,1:3189572-3500000;1:121000000-121879142
+S_02,2,NA12878,/home/anasahmad7271nal/genomic_data/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam,1:121879143-123068714
+S_03,3,NA12878,/home/anasahmad7271nal/genomic_data/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam,1:123068715-124000000;20:1000000-1258285
+S_04,4,NA12878,/home/anasahmad7271nal/genomic_data/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam,20:1258286-2447857
+S_05,5,NA12878,/home/anasahmad7271nal/genomic_data/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam,20:2447858-3500000;22:16000000-16137428
+S_06,6,NA12878,/home/anasahmad7271nal/genomic_data/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam,22:16137429-17327000
+S_07,7,NA12878,/home/anasahmad7271nal/genomic_data/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam,22:17327001-18500000;MT:1-16569
