@@ -19,7 +19,7 @@ const fmtNum = (n) => Number(n).toLocaleString("en-US");
 const PAGE_META = {
   cluster: {
     title: "Cluster & MapReduce Telemetry",
-    subtitle: "Adaptive genomic partitioning & exact BAM profiling verified on Apache Hadoop 3.3.6 YARN",
+    subtitle: "Phase 1 · Adaptive genomic partitioning & exact BAM profiling verified on Apache Hadoop 3.3.6 YARN",
     jumps: [
       { id: "sec-kpis", label: "KPIs" },
       { id: "sec-nodes", label: "Cluster" },
@@ -30,7 +30,7 @@ const PAGE_META = {
   },
   partitioning: {
     title: "Sampling & Partitioning (Stages 1.1–1.4)",
-    subtitle: "Index metadata probing, greedy LPT balance, Cochran sample sizing, and HLPT what-if explorer",
+    subtitle: "Phase 1 · Index metadata probing, greedy LPT balance, Cochran sample sizing, and HLPT what-if explorer",
     jumps: [
       { id: "sec-lpt", label: "Stage 1.3 LPT" },
       { id: "sec-idxstats", label: "BAM Index Probe" },
@@ -39,27 +39,45 @@ const PAGE_META = {
   },
   baseprofiler: {
     title: "Base Profiler & Columnar Storage",
-    subtitle: "Verified 18-column per-base schema, Snappy Parquet compression, JP bins, and 10-kb window analytics",
+    subtitle: "Phase 1 · Verified 18-column per-base schema, Snappy Parquet compression, JP bins, and 10-kb window analytics",
     jumps: [
       { id: "sec-schema", label: "18-Col Schema" },
       { id: "sec-storage", label: "Parquet Repo" },
       { id: "sec-windows", label: "10-kb Viewer" }
     ]
   },
-  lab: {
-    title: "Interactive Lab & Phase 2–3 Explorers",
-    subtitle: "Live SAM/TSV adaptive partitioning sandbox, SeqClust bitmask clustering, and ContigClust feature segmentation",
+  sandbox: {
+    title: "Live Genomic Partitioning Sandbox",
+    subtitle: "Phase 1 · Test custom .sam alignments or genomic TSV depth profiles against GenoBalance prefix-sum packing",
     jumps: [
-      { id: "sec-input-lab", label: "Input Sandbox" },
-      { id: "sec-seqclust", label: "Phase 2 SeqClust" },
-      { id: "sec-contigclust", label: "Phase 3 ContigClust" }
+      { id: "sec-input-lab", label: "Input Controls" },
+      { id: "lab-bars-wrap", label: "Load Balance" },
+      { id: "sec-lab-splits", label: "Split Boundaries" }
+    ]
+  },
+  phase2: {
+    title: "Phase 2 · SeqClust Cross-Sample Clustering",
+    subtitle: "Integer bitmask intersections, contiguous/overlap merging, and interval-tree queries across cohort profiles",
+    jumps: [
+      { id: "sec-p2-kpis", label: "KPIs" },
+      { id: "sec-seqclust", label: "Controls & Bitmaps" },
+      { id: "sec-p2-table", label: "Shared Patterns" }
+    ]
+  },
+  phase3: {
+    title: "Phase 3 · ContigClust Feature Segmentation",
+    subtitle: "CIGAR & regional GC% 6-class profiling, single-pass contig segmentation, and interactive locus inspection",
+    jumps: [
+      { id: "sec-p3-kpis", label: "KPIs" },
+      { id: "sec-p3-track", label: "Contig Track" },
+      { id: "sec-p3-table", label: "Segmented Table" }
     ]
   },
   architecture: {
-    title: "Research Gap & Publication Roadmap",
-    subtitle: "Final Year Group Project methodology bridging distributed NGS profiling, sampling, and YARN scheduling",
+    title: "Research Gap & 3-Phase Roadmap",
+    subtitle: "Final Year Group Project methodology uniting Phase 1 profiling, Phase 2 SeqClust, and Phase 3 ContigClust",
     jumps: [
-      { id: "sec-motivation", label: "Research Goal" },
+      { id: "sec-motivation", label: "3-Phase Prototype" },
       { id: "sec-pipeline", label: "Pipeline" },
       { id: "sec-gap-matrix", label: "Gap Matrix" }
     ]
@@ -143,9 +161,12 @@ function renderTopbarForTab(tabName) {
 }
 
 async function init() {
-  renderTopbarForTab("cluster");
+  const hashTab = (window.location.hash || "").replace(/^#/, "");
+  const initialTab = PAGE_META[hashTab] ? hashTab : "cluster";
+  renderTopbarForTab(initialTab);
   setupControls();
   initLiveLab();
+  if (initialTab !== "cluster") activateTab(initialTab, false);
   try {
     const res = await fetch("data/phase1_verified.json");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -175,6 +196,12 @@ function renderAll(animate = false) {
   updateJpCalc();
 }
 
+function formatReductionPct(pct) {
+  const val = toFiniteNumber(pct, 0);
+  if (val >= 0) return `-${val.toFixed(2)}%`;
+  return `+${Math.abs(val).toFixed(2)}%`;
+}
+
 function renderKPIs(animate = false) {
   const f = DATA.stage15Experiments.contiguousFinalRun;
   const v = DATA.stage16Verification;
@@ -187,10 +214,10 @@ function renderKPIs(animate = false) {
     animateNumber(document.getElementById("kpi-imbalance"), p.imbalanceReductionPct, (x) => `${x.toFixed(1)}%`);
     animateNumber(document.getElementById("kpi-snappy"), s.snappyCompressionRatio, (x) => `${x.toFixed(2)}x`);
   } else {
-    document.getElementById("kpi-speedup").textContent = `${f.speedup}x`;
-    document.getElementById("kpi-concordance").textContent = `${v.samtoolsConcordancePct.toFixed(1)}%`;
-    document.getElementById("kpi-imbalance").textContent = `${p.imbalanceReductionPct}%`;
-    document.getElementById("kpi-snappy").textContent = `${s.snappyCompressionRatio}x`;
+    document.getElementById("kpi-speedup").textContent = `${Number(f.speedup).toFixed(4)}x`;
+    document.getElementById("kpi-concordance").textContent = `${Number(v.samtoolsConcordancePct).toFixed(1)}%`;
+    document.getElementById("kpi-imbalance").textContent = `${Number(p.imbalanceReductionPct).toFixed(1)}%`;
+    document.getElementById("kpi-snappy").textContent = `${Number(s.snappyCompressionRatio).toFixed(2)}x`;
   }
 
   document.getElementById("kpi-speedup-sub").textContent = `${f.staticWallClockSec}s Static -> ${f.adaptiveWallClockSec}s Adaptive`;
@@ -203,9 +230,9 @@ function renderKPIs(animate = false) {
   if (statBtn) statBtn.textContent = `Replay Static (${Number(f.staticWallClockSec).toFixed(2)}s)`;
   if (adapBtn) adapBtn.textContent = `Replay Adaptive (${Number(f.adaptiveWallClockSec).toFixed(2)}s)`;
 
-  document.getElementById("mm-makespan").textContent = `-${Number(f.makespanReductionPct).toFixed(2)}%`;
-  document.getElementById("mm-maps").textContent = `-${Number(f.mapTimeReductionPct).toFixed(2)}%`;
-  document.getElementById("mm-reduces").textContent = `-${Number(f.reduceTimeReductionPct).toFixed(2)}%`;
+  document.getElementById("mm-makespan").textContent = formatReductionPct(f.makespanReductionPct);
+  document.getElementById("mm-maps").textContent = formatReductionPct(f.mapTimeReductionPct);
+  document.getElementById("mm-reduces").textContent = formatReductionPct(f.reduceTimeReductionPct);
 }
 
 function renderClusterNodes() {
@@ -233,25 +260,28 @@ function renderABTable() {
   const c = DATA.stage15Experiments.contiguousFinalRun;
   const frag = DATA.stage15Experiments.fragmentedInitialRun;
   const v = DATA.stage16Verification;
+  const mkCls = toFiniteNumber(c.makespanReductionPct, 0) >= 0 ? "impact-pos" : "impact-warn";
+  const mpCls = toFiniteNumber(c.mapTimeReductionPct, 0) >= 0 ? "impact-pos" : "impact-warn";
+  const rdCls = toFiniteNumber(c.reduceTimeReductionPct, 0) >= 0 ? "impact-pos" : "impact-warn";
 
   document.getElementById("ab-tbody").innerHTML = `
     <tr>
       <td>Wall-Clock Makespan (Contiguous)</td>
       <td class="num">${escapeHtml(c.staticWallClockSec)} s</td>
       <td class="num"><strong>${escapeHtml(c.adaptiveWallClockSec)} s</strong></td>
-      <td class="num impact-col impact-pos">${escapeHtml(c.speedup)}x (-${escapeHtml(c.makespanReductionPct)}%)</td>
+      <td class="num impact-col ${mkCls}">${escapeHtml(c.speedup)}x (${formatReductionPct(c.makespanReductionPct)})</td>
     </tr>
     <tr>
       <td>All-Maps Occupied Slot Time</td>
       <td class="num">${fmtNum(c.staticMapMs)} ms</td>
       <td class="num"><strong>${fmtNum(c.adaptiveMapMs)} ms</strong></td>
-      <td class="num impact-col impact-pos">-${escapeHtml(c.mapTimeReductionPct)}% slot time</td>
+      <td class="num impact-col ${mpCls}">${formatReductionPct(c.mapTimeReductionPct)} slot time</td>
     </tr>
     <tr>
       <td>All-Reduces Occupied Slot Time</td>
       <td class="num">${fmtNum(c.staticReduceMs)} ms</td>
       <td class="num"><strong>${fmtNum(c.adaptiveReduceMs)} ms</strong></td>
-      <td class="num impact-col impact-pos">-${escapeHtml(c.reduceTimeReductionPct)}% slot time</td>
+      <td class="num impact-col ${rdCls}">${formatReductionPct(c.reduceTimeReductionPct)} slot time</td>
     </tr>
     <tr>
       <td>Exact Base-Profile Output Rows</td>
@@ -740,12 +770,15 @@ function startReplay(mode) {
 function runReplayTimeline(mode, c, statePill) {
   const isRace = mode === "race";
   const displayMode = isRace ? "adaptive" : mode;
-  const targetClock = isRace ? c.staticWallClockSec : (displayMode === "static" ? c.staticWallClockSec : c.adaptiveWallClockSec);
   const maxClock = Math.max(c.staticWallClockSec, c.adaptiveWallClockSec, 1);
+  const targetClock = isRace ? maxClock : (displayMode === "static" ? c.staticWallClockSec : c.adaptiveWallClockSec);
   const mapTarget = displayMode === "static" ? c.staticMapMs : c.adaptiveMapMs;
   const redTarget = displayMode === "static" ? c.staticReduceMs : c.adaptiveReduceMs;
   const redBytes = displayMode === "static" ? c.staticReducerBytes : c.adaptiveReducerBytes;
   const modeMaxBytes = Math.max(1, ...redBytes);
+  const savedSec = +(c.staticWallClockSec - c.adaptiveWallClockSec).toFixed(2);
+  const savedTag = savedSec >= 0 ? `-${savedSec.toFixed(2)}s` : `+${Math.abs(savedSec).toFixed(2)}s`;
+  const mapTaskCount = toFiniteNumber(c.nMaps, 8);
 
   const slotsWrap = document.getElementById("replay-slots");
   const fillCls = displayMode === "static" ? "fill-amber" : "fill-accent";
@@ -763,7 +796,7 @@ function runReplayTimeline(mode, c, statePill) {
 
   slotsWrap.innerHTML = `
     <div class="slot-box">
-      <div class="slot-head"><span>8 Map Tasks (workers)</span><span id="rp-map-pct">0%</span></div>
+      <div class="slot-head"><span>${fmtNum(mapTaskCount)} Map Tasks (workers)</span><span id="rp-map-pct">0%</span></div>
       <div class="bar-track"><div class="bar-fill fill-baseline instant" id="rp-map-bar" style="width:0%"></div></div>
       <div class="slot-sub" id="rp-map-sum">Slot Sum: 0 ms</div>
     </div>
@@ -779,8 +812,8 @@ function runReplayTimeline(mode, c, statePill) {
     const curSec = targetClock * rawFrac;
 
     if (isRace) {
-      const sPct = Math.min(100, (curSec / c.staticWallClockSec) * 100);
-      const aPct = Math.min(100, (curSec / c.adaptiveWallClockSec) * 100);
+      const sPct = Math.min(100, (curSec / Math.max(0.01, c.staticWallClockSec)) * 100);
+      const aPct = Math.min(100, (curSec / Math.max(0.01, c.adaptiveWallClockSec)) * 100);
       const sBar = document.getElementById("race-stat-bar");
       const aBar = document.getElementById("race-adap-bar");
       const sLbl = document.getElementById("race-stat-lbl");
@@ -789,13 +822,13 @@ function runReplayTimeline(mode, c, statePill) {
       if (aBar) aBar.style.width = `${aPct.toFixed(1)}%`;
       if (sLbl) sLbl.textContent = `${Math.min(curSec, c.staticWallClockSec).toFixed(2)} s / ${c.staticWallClockSec} s`;
       if (aLbl) {
-        const doneTag = aPct >= 100 ? " · Done (-14.05s)" : "";
+        const doneTag = aPct >= 100 ? ` · Done (${savedTag})` : "";
         aLbl.textContent = `${Math.min(curSec, c.adaptiveWallClockSec).toFixed(2)} s / ${c.adaptiveWallClockSec} s${doneTag}`;
       }
     }
 
-    const slotFrac = isRace ? Math.min(1, curSec / c.adaptiveWallClockSec) : rawFrac;
-    const shownClock = isRace ? Math.min(curSec, c.staticWallClockSec) : curSec;
+    const slotFrac = isRace ? Math.min(1, curSec / Math.max(0.01, c.adaptiveWallClockSec)) : rawFrac;
+    const shownClock = Math.min(curSec, targetClock);
     document.getElementById("replay-clock").textContent = `${shownClock.toFixed(2)} s / ${targetClock} s`;
 
     const mapPct = Math.min(100, Math.round((slotFrac / 0.58) * 100));
@@ -820,7 +853,11 @@ function runReplayTimeline(mode, c, statePill) {
       replayRaf = requestAnimationFrame(frame);
     } else {
       replayRaf = null;
-      if (statePill) statePill.textContent = isRace ? "Adaptive Won (-14.05s)" : "Complete";
+      if (statePill) {
+        statePill.textContent = isRace
+          ? (savedSec >= 0 ? `Adaptive Won (${savedTag})` : `Static Faster (${savedTag})`)
+          : "Complete";
+      }
     }
   };
 
@@ -910,6 +947,15 @@ function updateJpCalc() {
   `;
 }
 
+function openMobileSidebar() {
+  const sb = document.getElementById("sidebar");
+  const bd = document.getElementById("sidebar-backdrop");
+  sb.classList.add("open");
+  bd.classList.add("open");
+  document.body.classList.add("drawer-open");
+  document.getElementById("menu-toggle").setAttribute("aria-expanded", "true");
+}
+
 function closeMobileSidebar() {
   document.getElementById("sidebar").classList.remove("open");
   document.getElementById("sidebar-backdrop").classList.remove("open");
@@ -917,36 +963,52 @@ function closeMobileSidebar() {
   document.getElementById("menu-toggle").setAttribute("aria-expanded", "false");
 }
 
-function activateTab(tabName) {
+function activateTab(tabName, updateHash = true) {
+  const targetTab = PAGE_META[tabName] ? tabName : "cluster";
   const tabs = document.querySelectorAll(".side-link");
-  const mobileTabs = document.querySelectorAll(".mnav-btn");
+  const mobileTabs = document.querySelectorAll(".mnav-btn[data-tab]");
+  const moreBtn = document.getElementById("mnav-more");
   const panels = document.querySelectorAll(".panel");
   tabs.forEach((b) => {
-    const isActive = b.dataset.tab === tabName;
+    const isActive = b.dataset.tab === targetTab;
     b.classList.toggle("active", isActive);
     b.setAttribute("aria-selected", String(isActive));
     b.setAttribute("tabindex", isActive ? "0" : "-1");
   });
+  let matchedMobile = false;
   mobileTabs.forEach((b) => {
-    b.classList.toggle("active", b.dataset.tab === tabName);
+    const isActive = b.dataset.tab === targetTab;
+    b.classList.toggle("active", isActive);
+    if (isActive) {
+      b.setAttribute("aria-current", "page");
+      matchedMobile = true;
+    } else {
+      b.removeAttribute("aria-current");
+    }
   });
-  panels.forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
-  renderTopbarForTab(tabName);
+  if (moreBtn) {
+    moreBtn.classList.toggle("active", !matchedMobile);
+  }
+  panels.forEach((p) => p.classList.toggle("active", p.id === `tab-${targetTab}`));
+  renderTopbarForTab(targetTab);
   closeMobileSidebar();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (updateHash && window.history && typeof window.history.replaceState === "function") {
+    window.history.replaceState(null, "", `#${targetTab}`);
+  }
+  window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
 
-  if (tabName === "cluster") {
+  if (targetTab === "cluster") {
     requestAnimationFrame(() => animateStage15Chart(true));
     animateBarsIn(document.getElementById("sec-reducers"));
   }
-  if (tabName === "partitioning") {
+  if (targetTab === "partitioning") {
     animateBarsIn(document.getElementById("s13-bars"));
   }
-  if (tabName === "baseprofiler") {
+  if (targetTab === "baseprofiler") {
     animateBarsIn(document.getElementById("storage-bars"));
     requestAnimationFrame(() => renderWindowChart());
   }
-  if (tabName === "lab") {
+  if (targetTab === "sandbox") {
     animateBarsIn(document.getElementById("lab-bars-wrap"));
   }
 }
@@ -973,7 +1035,7 @@ function setupCanvasTooltips() {
       Adaptive: ${Number(g.adap).toFixed(2)} s (${sign}${deltaPct}%)
     `;
     mrTip.hidden = false;
-    const left = Math.min(rect.width - mrTip.offsetWidth - 8, Math.max(8, x + 10));
+    const left = Math.max(8, Math.min(rect.width - mrTip.offsetWidth - 8, x + 10));
     const top = Math.max(8, clientY - rect.top - 56);
     mrTip.style.left = `${left}px`;
     mrTip.style.top = `${top}px`;
@@ -1001,13 +1063,14 @@ function setupCanvasTooltips() {
     const idx = Math.round(frac * (rows.length - 1));
     const r = rows[idx];
     renderWindowChart(idx);
+    const winEnd = Number.isFinite(r.end) ? r.end : r.start + 9999;
     winTip.innerHTML = `
-      <strong>${escapeHtml(formatChromLabel(r.chrom))}:${fmtNum(r.start)}–${fmtNum(r.start + 9999)}</strong>
+      <strong>${escapeHtml(formatChromLabel(r.chrom))}:${fmtNum(r.start)}–${fmtNum(winEnd)}</strong>
       Mean Depth: ${r.depth.toFixed(2)}x<br />
       GC Content: ${r.gc.toFixed(1)}%
     `;
     winTip.hidden = false;
-    const left = Math.min(rect.width - winTip.offsetWidth - 8, Math.max(8, x + 10));
+    const left = Math.max(8, Math.min(rect.width - winTip.offsetWidth - 8, x + 10));
     const top = Math.max(8, clientY - rect.top - 58);
     winTip.style.left = `${left}px`;
     winTip.style.top = `${top}px`;
@@ -1035,22 +1098,32 @@ function setupControls() {
         const nextIdx = (idx + (e.key === "ArrowDown" ? 1 : -1) + tabButtons.length) % tabButtons.length;
         tabButtons[nextIdx].focus();
         activateTab(tabButtons[nextIdx].dataset.tab);
+      } else if (e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        const nextIdx = e.key === "Home" ? 0 : tabButtons.length - 1;
+        tabButtons[nextIdx].focus();
+        activateTab(tabButtons[nextIdx].dataset.tab);
       }
     });
   });
 
-  document.querySelectorAll(".mnav-btn").forEach((btn) => {
+  document.querySelectorAll(".mnav-btn[data-tab]").forEach((btn) => {
     btn.addEventListener("click", () => activateTab(btn.dataset.tab));
   });
 
+  const mnavMore = document.getElementById("mnav-more");
+  if (mnavMore) {
+    mnavMore.addEventListener("click", () => {
+      const sb = document.getElementById("sidebar");
+      if (sb.classList.contains("open")) closeMobileSidebar();
+      else openMobileSidebar();
+    });
+  }
+
   document.getElementById("menu-toggle").addEventListener("click", () => {
     const sb = document.getElementById("sidebar");
-    const bd = document.getElementById("sidebar-backdrop");
-    const open = !sb.classList.contains("open");
-    sb.classList.toggle("open", open);
-    bd.classList.toggle("open", open);
-    document.body.classList.toggle("drawer-open", open);
-    document.getElementById("menu-toggle").setAttribute("aria-expanded", String(open));
+    if (sb.classList.contains("open")) closeMobileSidebar();
+    else openMobileSidebar();
   });
   document.getElementById("sidebar-close").addEventListener("click", closeMobileSidebar);
   document.getElementById("sidebar-backdrop").addEventListener("click", closeMobileSidebar);
@@ -1089,112 +1162,197 @@ function setupControls() {
     document.querySelectorAll(".chart-box").forEach((box) => ro.observe(box));
   }
 
-  document.getElementById("cluster-file-input").addEventListener("change", (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const txt = String(ev.target.result || "");
-      if (file.name.toLowerCase().endsWith(".json")) {
+  const bindImportInput = (inputId, preferredPhase = null) => {
+    const el = document.getElementById(inputId);
+    if (!el) return;
+    el.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onerror = () => {
+        setStatus("File read error", true);
+        showToast(`Could not read ${file.name}`, true);
+        e.target.value = "";
+      };
+      reader.onload = (ev) => {
         try {
-          const obj = JSON.parse(txt);
-          const mr = obj.stage_1_5_hadoop_mapreduce;
-          const ver = obj.stage_1_6_verification;
-          const staticRec = mr && (mr.static_samaddar || mr.static_baseline);
-          if (mr && staticRec && mr.adaptive_proposed && ver) {
-            const c = DATA.stage15Experiments.contiguousFinalRun;
-            c.staticWallClockSec = toFiniteNumber(staticRec.wall_clock_sec, c.staticWallClockSec);
-            c.adaptiveWallClockSec = toFiniteNumber(mr.adaptive_proposed.wall_clock_sec, c.adaptiveWallClockSec);
-            c.speedup = toFiniteNumber(mr.speedup, +(c.staticWallClockSec / Math.max(0.01, c.adaptiveWallClockSec)).toFixed(4));
-            c.makespanReductionPct = +(((c.staticWallClockSec - c.adaptiveWallClockSec) / Math.max(0.01, c.staticWallClockSec)) * 100).toFixed(2);
-            if (staticRec.counters && mr.adaptive_proposed.counters) {
-              c.staticMapMs = toFiniteNumber(staticRec.counters.map_time_ms, c.staticMapMs);
-              c.adaptiveMapMs = toFiniteNumber(mr.adaptive_proposed.counters.map_time_ms, c.adaptiveMapMs);
-              c.staticReduceMs = toFiniteNumber(staticRec.counters.reduce_time_ms, c.staticReduceMs);
-              c.adaptiveReduceMs = toFiniteNumber(mr.adaptive_proposed.counters.reduce_time_ms, c.adaptiveReduceMs);
-              c.mapTimeReductionPct = +(((c.staticMapMs - c.adaptiveMapMs) / Math.max(1, c.staticMapMs)) * 100).toFixed(2);
-              c.reduceTimeReductionPct = +(((c.staticReduceMs - c.adaptiveReduceMs) / Math.max(1, c.staticReduceMs)) * 100).toFixed(2);
-            }
-            if (Array.isArray(staticRec.reducer_part_bytes)) {
-              c.staticReducerBytes = staticRec.reducer_part_bytes.map((x) => toFiniteNumber(x, 0));
-            }
-            if (Array.isArray(mr.adaptive_proposed.reducer_part_bytes)) {
-              c.adaptiveReducerBytes = mr.adaptive_proposed.reducer_part_bytes.map((x) => toFiniteNumber(x, 0));
-            }
-            if (ver.static_vs_adaptive) {
-              DATA.stage16Verification.staticRows = toFiniteNumber(ver.static_vs_adaptive.static_rows, DATA.stage16Verification.staticRows);
-              DATA.stage16Verification.adaptiveRows = toFiniteNumber(ver.static_vs_adaptive.adaptive_rows, DATA.stage16Verification.adaptiveRows);
-              if (typeof ver.static_vs_adaptive.sha256_identical === "boolean") {
-                DATA.stage16Verification.sha256Identical = ver.static_vs_adaptive.sha256_identical;
-              }
-            }
-            if (ver.samtools_mpileup_ground_truth) {
-              DATA.stage16Verification.samtoolsConcordanceCount = toFiniteNumber(ver.samtools_mpileup_ground_truth.exact_coverage_matches, DATA.stage16Verification.samtoolsConcordanceCount);
-              DATA.stage16Verification.samtoolsConcordancePct = toFiniteNumber(ver.samtools_mpileup_ground_truth.concordance_pct, DATA.stage16Verification.samtoolsConcordancePct);
-              DATA.stage16Verification.maxCoverageDiscrepancyReads = toFiniteNumber(ver.samtools_mpileup_ground_truth.max_abs_diff, DATA.stage16Verification.maxCoverageDiscrepancyReads);
-            }
-            renderAll(false);
-            startReplay("adaptive");
-            setStatus(`Loaded ${file.name}`);
-            showToast(`Loaded live cluster telemetry from ${file.name}`);
-          } else if (tryImportPhase2Json(obj, file.name)) {
-            setStatus(`Loaded ${file.name}`);
-            showToast(`Imported Phase 2 SeqClust output from ${file.name}`);
-            activateTab("lab");
-            const sec = document.getElementById("sec-seqclust");
-            if (sec) sec.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
-          } else if (tryImportPhase3Json(obj, file.name)) {
-            setStatus(`Loaded ${file.name}`);
-            showToast(`Imported Phase 3 ContigClust output from ${file.name}`);
-            activateTab("lab");
-            const sec = document.getElementById("sec-contigclust");
-            if (sec) sec.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
-          } else {
-            setStatus("Unsupported JSON schema", true);
-            showToast(`Unsupported JSON schema in ${file.name}`, true);
-            return;
-          }
-        } catch (err) {
-          setStatus("Invalid JSON", true);
-          showToast(`Could not parse JSON: ${err.message}`, true);
+          handleImportedClusterText(String(ev.target.result || ""), file.name, preferredPhase);
+        } finally {
+          e.target.value = "";
         }
+      };
+      reader.readAsText(file);
+    });
+  };
+  bindImportInput("cluster-file-input", null);
+  bindImportInput("p2-file-input", "phase2");
+  bindImportInput("p3-file-input", "phase3");
+}
+
+function parseWindowAnalyticsTsv(txt) {
+  const lines = String(txt || "").trim().split(/\r?\n/).filter(Boolean);
+  if (!lines.length) return [];
+  const firstCols = lines[0].split("\t").map((c) => c.trim().toLowerCase());
+
+  // Reject Phase 2 / Phase 3 tables so they route to their dedicated parsers
+  if (firstCols.includes("pattern_id") || firstCols.includes("contig_id")) return [];
+
+  let chromIdx = 0;
+  let startIdx = 1;
+  let endIdx = 2;
+  let depthIdx = 4;
+  let gcIdx = 5;
+  let startLine = 0;
+
+  if (firstCols.includes("win_start") || firstCols.includes("window_mean_depth") || firstCols.includes("mean_depth")) {
+    startLine = 1;
+    chromIdx = firstCols.indexOf("chrom");
+    startIdx = firstCols.indexOf("win_start");
+    endIdx = firstCols.indexOf("win_end");
+    depthIdx = firstCols.indexOf("window_mean_depth");
+    if (depthIdx < 0) depthIdx = firstCols.indexOf("mean_depth");
+    if (depthIdx < 0) depthIdx = firstCols.indexOf("covered_mean_depth");
+    gcIdx = firstCols.indexOf("gc_pct");
+    if (chromIdx < 0 || startIdx < 0 || depthIdx < 0 || gcIdx < 0) return [];
+  }
+
+  const rows = [];
+  for (let i = startLine; i < lines.length; i++) {
+    const cols = lines[i].split("\t");
+    if (cols.length < 6) continue;
+    const chrom = (cols[chromIdx] || "").trim();
+    const start = Number(cols[startIdx]);
+    const end = endIdx >= 0 && cols[endIdx] !== undefined ? Number(cols[endIdx]) : start + 9999;
+    const depth = Number(cols[depthIdx]);
+    const gc = Number(cols[gcIdx]);
+    if (i === 0 && (!Number.isFinite(start) || !Number.isFinite(depth))) continue;
+    if (!chrom || !Number.isFinite(start) || !Number.isFinite(depth) || !Number.isFinite(gc)) continue;
+    rows.push({ chrom, start, end: Number.isFinite(end) ? end : start + 9999, depth, gc });
+  }
+  return rows;
+}
+
+function handleImportedClusterText(txt, fileName, preferredPhase = null) {
+  if (fileName.toLowerCase().endsWith(".json")) {
+    try {
+      const obj = JSON.parse(txt);
+      const mr = obj.stage_1_5_hadoop_mapreduce;
+      const ver = obj.stage_1_6_verification;
+      const staticRec = mr && (mr.static_samaddar || mr.static_baseline);
+      if (mr && staticRec && mr.adaptive_proposed && ver) {
+        if (!DATA) {
+          setStatus("Base telemetry not loaded", true);
+          showToast("Wait for base telemetry to load (or run via local HTTP server) before importing Phase 1 JSON.", true);
+          return;
+        }
+        const c = DATA.stage15Experiments.contiguousFinalRun;
+        c.staticWallClockSec = toFiniteNumber(staticRec.wall_clock_sec, c.staticWallClockSec);
+        c.adaptiveWallClockSec = toFiniteNumber(mr.adaptive_proposed.wall_clock_sec, c.adaptiveWallClockSec);
+        c.speedup = toFiniteNumber(mr.speedup, +(c.staticWallClockSec / Math.max(0.01, c.adaptiveWallClockSec)).toFixed(4));
+        c.makespanReductionPct = +(((c.staticWallClockSec - c.adaptiveWallClockSec) / Math.max(0.01, c.staticWallClockSec)) * 100).toFixed(2);
+        if (mr.n_maps != null) c.nMaps = toFiniteNumber(mr.n_maps, 8);
+        if (staticRec.counters && mr.adaptive_proposed.counters) {
+          c.staticMapMs = toFiniteNumber(staticRec.counters.map_time_ms, c.staticMapMs);
+          c.adaptiveMapMs = toFiniteNumber(mr.adaptive_proposed.counters.map_time_ms, c.adaptiveMapMs);
+          c.staticReduceMs = toFiniteNumber(staticRec.counters.reduce_time_ms, c.staticReduceMs);
+          c.adaptiveReduceMs = toFiniteNumber(mr.adaptive_proposed.counters.reduce_time_ms, c.adaptiveReduceMs);
+          c.mapTimeReductionPct = +(((c.staticMapMs - c.adaptiveMapMs) / Math.max(1, c.staticMapMs)) * 100).toFixed(2);
+          c.reduceTimeReductionPct = +(((c.staticReduceMs - c.adaptiveReduceMs) / Math.max(1, c.staticReduceMs)) * 100).toFixed(2);
+        }
+        if (Array.isArray(staticRec.reducer_part_bytes)) {
+          c.staticReducerBytes = staticRec.reducer_part_bytes.map((x) => toFiniteNumber(x, 0));
+        }
+        if (Array.isArray(mr.adaptive_proposed.reducer_part_bytes)) {
+          c.adaptiveReducerBytes = mr.adaptive_proposed.reducer_part_bytes.map((x) => toFiniteNumber(x, 0));
+        }
+        if (staticRec.reducer_straggler_factor != null) c.staticReducerSf = toFiniteNumber(staticRec.reducer_straggler_factor, c.staticReducerSf);
+        if (staticRec.reducer_cv_pct != null) c.staticReducerCvPct = toFiniteNumber(staticRec.reducer_cv_pct, c.staticReducerCvPct);
+        if (mr.adaptive_proposed.reducer_straggler_factor != null) c.adaptiveReducerSf = toFiniteNumber(mr.adaptive_proposed.reducer_straggler_factor, c.adaptiveReducerSf);
+        if (mr.adaptive_proposed.reducer_cv_pct != null) c.adaptiveReducerCvPct = toFiniteNumber(mr.adaptive_proposed.reducer_cv_pct, c.adaptiveReducerCvPct);
+        if (ver.static_vs_adaptive) {
+          DATA.stage16Verification.staticRows = toFiniteNumber(ver.static_vs_adaptive.static_rows, DATA.stage16Verification.staticRows);
+          DATA.stage16Verification.adaptiveRows = toFiniteNumber(ver.static_vs_adaptive.adaptive_rows, DATA.stage16Verification.adaptiveRows);
+          if (typeof ver.static_vs_adaptive.sha256_identical === "boolean") {
+            DATA.stage16Verification.sha256Identical = ver.static_vs_adaptive.sha256_identical;
+          }
+        }
+        if (ver.samtools_mpileup_ground_truth) {
+          DATA.stage16Verification.samtoolsConcordanceCount = toFiniteNumber(ver.samtools_mpileup_ground_truth.exact_coverage_matches, DATA.stage16Verification.samtoolsConcordanceCount);
+          DATA.stage16Verification.samtoolsConcordancePct = toFiniteNumber(ver.samtools_mpileup_ground_truth.concordance_pct, DATA.stage16Verification.samtoolsConcordancePct);
+          DATA.stage16Verification.maxCoverageDiscrepancyReads = toFiniteNumber(ver.samtools_mpileup_ground_truth.max_abs_diff, DATA.stage16Verification.maxCoverageDiscrepancyReads);
+        }
+        const hdrStat = document.getElementById("hdr-red-static");
+        const hdrAdap = document.getElementById("hdr-red-adap");
+        if (hdrStat && c.staticReducerSf != null && c.staticReducerCvPct != null) {
+          hdrStat.textContent = `Static (SF ${Number(c.staticReducerSf).toFixed(2)}, CV ${Number(c.staticReducerCvPct).toFixed(1)}%)`;
+        }
+        if (hdrAdap) {
+          hdrAdap.textContent = `Adaptive (${formatReductionPct(c.reduceTimeReductionPct)} Reduce Slot Time)`;
+        }
+        renderAll(false);
+        startReplay("adaptive");
+        setStatus(`Loaded ${fileName}`);
+        showToast(`Loaded live cluster telemetry from ${fileName}`);
+        activateTab("cluster");
+      } else if (preferredPhase !== "phase3" && tryImportPhase2Json(obj, fileName)) {
+        setStatus(`Loaded ${fileName}`);
+        showToast(`Imported Phase 2 SeqClust output from ${fileName}`);
+        activateTab("phase2");
+      } else if (preferredPhase !== "phase2" && tryImportPhase3Json(obj, fileName)) {
+        setStatus(`Loaded ${fileName}`);
+        showToast(`Imported Phase 3 ContigClust output from ${fileName}`);
+        activateTab("phase3");
+      } else if (tryImportPhase2Json(obj, fileName)) {
+        setStatus(`Loaded ${fileName}`);
+        showToast(`Imported Phase 2 SeqClust output from ${fileName}`);
+        activateTab("phase2");
+      } else if (tryImportPhase3Json(obj, fileName)) {
+        setStatus(`Loaded ${fileName}`);
+        showToast(`Imported Phase 3 ContigClust output from ${fileName}`);
+        activateTab("phase3");
       } else {
-        const lines = txt.trim().split(/\r?\n/);
-        const rows = [];
-        for (let i = 0; i < lines.length; i++) {
-          const cols = lines[i].split("\t");
-          if (cols.length < 6) continue;
-          const start = Number(cols[1]);
-          const depth = Number(cols[4]);
-          const gc = Number(cols[5]);
-          if (i === 0 && (!Number.isFinite(start) || !Number.isFinite(depth))) continue;
-          if (!Number.isFinite(depth) || !Number.isFinite(gc)) continue;
-          rows.push({ chrom: cols[0], start, depth, gc });
-        }
-        if (rows.length > 0) {
-          populateWindowSelector(rows, `HDFS TSV (${file.name})`);
-          setStatus(`Loaded ${fmtNum(rows.length)} windows`);
-          showToast(`Loaded ${fmtNum(rows.length)} real 10-kb windows from ${file.name}`);
-          activateTab("baseprofiler");
-        } else {
-          const parsedLab = parseLabInput(txt);
-          if (parsedLab.bins.length > 0) {
-            document.getElementById("lab-input-text").value = txt;
-            runLabPartitioning();
-            setStatus(`Loaded ${file.name}`);
-            showToast(`Loaded ${fmtNum(parsedLab.bins.length)} genomic bins into Live Lab from ${file.name}`);
-            activateTab("lab");
-          } else {
-            setStatus("Empty TSV", true);
-            showToast(`No valid genomic rows found in ${file.name}`, true);
-            return;
-          }
-        }
+        setStatus("Unsupported JSON schema", true);
+        showToast(`Unsupported JSON schema in ${fileName}`, true);
       }
-      e.target.value = "";
-    };
-    reader.readAsText(file);
-  });
+    } catch (err) {
+      setStatus("Invalid JSON", true);
+      showToast(`Could not parse JSON: ${err.message}`, true);
+    }
+    return;
+  }
+
+  // TSV routing: Phase 2 TSV -> Phase 3 TSV -> Phase 1 10-kb Window TSV -> Sandbox 4-col TSV
+  if (tryImportPhase2Tsv(txt, fileName)) {
+    setStatus(`Loaded ${fileName}`);
+    showToast(`Imported Phase 2 SeqClust patterns from ${fileName}`);
+    activateTab("phase2");
+    return;
+  }
+  if (tryImportPhase3Tsv(txt, fileName)) {
+    setStatus(`Loaded ${fileName}`);
+    showToast(`Imported Phase 3 ContigClust contigs from ${fileName}`);
+    activateTab("phase3");
+    return;
+  }
+  const winRows = parseWindowAnalyticsTsv(txt);
+  if (winRows.length > 0) {
+    populateWindowSelector(winRows, `HDFS TSV (${fileName})`);
+    setStatus(`Loaded ${fmtNum(winRows.length)} windows`);
+    showToast(`Loaded ${fmtNum(winRows.length)} real 10-kb windows from ${fileName}`);
+    activateTab("baseprofiler");
+    return;
+  }
+  const parsedLab = parseLabInput(txt);
+  if (parsedLab.bins.length > 0) {
+    document.getElementById("lab-input-text").value = txt;
+    runLabPartitioning();
+    setStatus(`Loaded ${fileName}`);
+    showToast(`Loaded ${fmtNum(parsedLab.bins.length)} genomic bins into Partitioning Sandbox from ${fileName}`);
+    activateTab("sandbox");
+    return;
+  }
+  setStatus("Empty or unrecognized TSV", true);
+  showToast(`No valid Phase 1–3 genomic rows found in ${fileName}`, true);
 }
 
 /* ============================================================================
@@ -1290,7 +1448,8 @@ const CONTIG_CLASS_META = {
   HIGH_GC_CONSERVED: { badge: "cc-highgc", seg: "seg-highgc", short: "High-GC" },
   VARIANT_MISMATCH_RICH: { badge: "cc-variant", seg: "seg-variant", short: "Variant" },
   INDEL_ENRICHED: { badge: "cc-indel", seg: "seg-indel", short: "Indel" },
-  LOW_QUALITY_COMPLEX: { badge: "cc-lowqual", seg: "seg-lowqual", short: "Low-Qual" }
+  LOW_QUALITY_COMPLEX: { badge: "cc-lowqual", seg: "seg-lowqual", short: "Low-Qual" },
+  MIXED_FEATURE: { badge: "cc-mixed", seg: "seg-mixed", short: "Mixed" }
 };
 
 function fmtCompactLoad(val, unit) {
@@ -1320,11 +1479,18 @@ function parseLabInput(rawText) {
 
   if (looksLikeSam) {
     const chromOrder = [];
+    const chromLenMap = new Map();
     const binMap = new Map();
     let readCount = 0;
     const binSize = 50000;
 
     for (const line of lines) {
+      if (line.startsWith("@SQ")) {
+        const snMatch = line.match(/\bSN:([^\t\s]+)/);
+        const lnMatch = line.match(/\bLN:(\d+)/);
+        if (snMatch && lnMatch) chromLenMap.set(snMatch[1], parseInt(lnMatch[1], 10));
+        continue;
+      }
       if (line.startsWith("@")) continue;
       const cols = line.split("\t");
       if (cols.length < 4) continue;
@@ -1346,7 +1512,9 @@ function parseLabInput(rawText) {
         existing.reads += 1;
       } else {
         const start = binIdx * binSize + 1;
-        const end = (binIdx + 1) * binSize;
+        const maxLen = chromLenMap.get(chrom);
+        const rawEnd = (binIdx + 1) * binSize;
+        const end = maxLen && maxLen >= start ? Math.min(rawEnd, maxLen) : rawEnd;
         cMap.set(binIdx, { chrom, binIdx, start, end, reads: 1 });
       }
     }
@@ -1436,7 +1604,7 @@ function labSliceUniform(bins, kParts) {
     while (idx < rem.length && need > 0) {
       const cur = rem[idx];
       const avail = cur.end - cur.start + 1;
-      if (avail <= need || b === kParts - 1) {
+      if (avail <= need || avail <= 1 || b === kParts - 1) {
         buckets[b].push({ chrom: cur.chrom, start: cur.start, end: cur.end, spanBp: avail });
         loads[b] += cur.weight;
         need -= avail;
@@ -1759,48 +1927,45 @@ function runSeqClustAlgorithm(positions, minShared, maxOverlap) {
       }
     }
 
-    // Level 2+: Overlap-bounded bottom-up consolidation over Level 1 patterns
-    if (maxOverlap > 0) {
-      let changed = true;
-      let guard = 0;
-      while (changed && guard < 12) {
-        changed = false;
-        guard += 1;
-        const arr = Array.from(level1Map.values());
-        for (let i = 0; i < arr.length; i++) {
-          const a = arr[i];
-          for (let j = 0; j < arr.length; j++) {
-            if (i === j) continue;
-            const b = arr[j];
-            if (a.start >= b.start || a.end >= b.end) continue;
-            const ov = a.end - b.start + 1;
-            if (ov < 0 || ov > maxOverlap) continue;
-            if (ov > 0 && a.seq.slice(a.seq.length - ov) !== b.seq.slice(0, ov)) continue;
-            bitmaskOps += 1;
-            const inter = a.mask & b.mask;
-            if (popcountBits(inter) < minShared) continue;
-            const merged = {
-              chrom,
-              start: a.start,
-              end: b.end,
-              seq: a.seq + b.seq.slice(ov),
-              mask: inter
-            };
-            const k = keyOf(merged);
-            if (!level1Map.has(k)) {
-              level1Map.set(k, merged);
-              changed = true;
-            }
+    // Level 2+: Iterative bottom-up consolidation to fixpoint for both 0-bp contiguous and overlap modes
+    let changed = true;
+    let guard = 0;
+    const poolMap = new Map();
+    for (const s of exactRuns) poolMap.set(keyOf(s), s);
+    for (const s of level1Map.values()) poolMap.set(keyOf(s), s);
+    while (changed && guard < 16) {
+      changed = false;
+      guard += 1;
+      const arr = Array.from(poolMap.values());
+      for (let i = 0; i < arr.length; i++) {
+        const a = arr[i];
+        for (let j = 0; j < arr.length; j++) {
+          if (i === j) continue;
+          const b = arr[j];
+          if (a.start >= b.start || a.end >= b.end) continue;
+          const ov = a.end - b.start + 1;
+          if (ov < 0 || ov > maxOverlap) continue;
+          if (ov > 0 && a.seq.slice(a.seq.length - ov) !== b.seq.slice(0, ov)) continue;
+          bitmaskOps += 1;
+          const inter = a.mask & b.mask;
+          if (popcountBits(inter) < minShared) continue;
+          const merged = {
+            chrom,
+            start: a.start,
+            end: b.end,
+            seq: a.seq + b.seq.slice(ov),
+            mask: inter
+          };
+          const k = keyOf(merged);
+          if (!poolMap.has(k)) {
+            poolMap.set(k, merged);
+            changed = true;
           }
         }
       }
     }
 
-    // Union exact conserved runs + bottom-up merged patterns, deduplicate & prune subsumed
-    const combined = new Map();
-    for (const s of exactRuns) combined.set(keyOf(s), s);
-    for (const s of level1Map.values()) combined.set(keyOf(s), s);
-    const uniq = Array.from(combined.values());
+    const uniq = Array.from(poolMap.values());
 
     const maximal = uniq.filter((p) => {
       return !uniq.some((q) => {
@@ -1819,13 +1984,33 @@ function runSeqClustAlgorithm(positions, minShared, maxOverlap) {
   return { patterns: allPatterns, bitmaskOps };
 }
 
-function renderSampleBitmapChips(mask, customSamples) {
-  const hex = `0x${(mask >>> 0).toString(16).toUpperCase()}`;
+function normalizeBitmapHex(rawMask, rawHex) {
+  if (typeof rawHex === "string" && rawHex.trim()) {
+    const clean = rawHex.trim().replace(/^0x/i, "");
+    if (/^[0-9a-fA-F]+$/.test(clean)) return `0x${clean.toUpperCase()}`;
+  }
+  if (typeof rawMask === "string" && rawMask.trim()) {
+    const s = rawMask.trim();
+    if (/^0x[0-9a-fA-F]+$/i.test(s)) return `0x${s.slice(2).toUpperCase()}`;
+    if (/^[01]+$/.test(s)) {
+      try { return `0x${BigInt(`0b${s}`).toString(16).toUpperCase()}`; } catch { /* fallback */ }
+    }
+    if (/^[0-9a-fA-F]+$/.test(s)) return `0x${s.toUpperCase()}`;
+  }
+  const n = Math.max(0, Math.floor(toFiniteNumber(rawMask, 0)));
+  return `0x${n.toString(16).toUpperCase()}`;
+}
+
+function renderSampleBitmapChips(mask, customSamples, bitmapHex = null) {
+  const hex = normalizeBitmapHex(mask, bitmapHex);
   const chips = [];
   if (Array.isArray(customSamples) && customSamples.length) {
-    customSamples.forEach((name, idx) => {
+    customSamples.slice(0, 8).forEach((name, idx) => {
       chips.push(`<span class="sample-chip s${idx % 4}">${escapeHtml(name)}</span>`);
     });
+    if (customSamples.length > 8) {
+      chips.push(`<span class="sample-chip">+${customSamples.length - 8} more</span>`);
+    }
   } else {
     for (const s of SEQCLUST_SAMPLES) {
       if ((mask & s.bit) !== 0) {
@@ -1834,6 +2019,18 @@ function renderSampleBitmapChips(mask, customSamples) {
     }
   }
   return `<div class="bitmap-cell"><code>${escapeHtml(hex)}</code>${chips.join("")}</div>`;
+}
+
+function updatePhase2Kpis(count, countSub, longestText, longestSub, conservedText, conservedSub, opsText, opsSub) {
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  set("p2-kpi-count", count);
+  set("p2-kpi-count-sub", countSub);
+  set("p2-kpi-longest", longestText);
+  set("p2-kpi-longest-sub", longestSub);
+  set("p2-kpi-conserved", conservedText);
+  set("p2-kpi-conserved-sub", conservedSub);
+  set("p2-kpi-ops", opsText);
+  set("p2-kpi-ops-sub", opsSub);
 }
 
 function renderSeqClust() {
@@ -1845,6 +2042,7 @@ function renderSeqClust() {
   const minShared = parseInt(minSharedEl.value, 10) || 2;
   const maxOverlap = parseInt(maxOverlapEl.value, 10) || 0;
   const rangeFilter = parseGenomicRangeFilter(rangeEl.value);
+  maxOverlapEl.disabled = Boolean(importedSeqClust);
 
   document.querySelectorAll(".range-chip").forEach((chip) => {
     const active = chip.dataset.range.toLowerCase() === String(rangeEl.value || "All").trim().toLowerCase();
@@ -1857,6 +2055,7 @@ function renderSeqClust() {
   if (rangeFilter && rangeFilter.invalid) {
     tbody.innerHTML = `<tr><td colspan="6" class="empty-row-cell">Invalid range format "${escapeHtml(rangeFilter.raw)}". Use <code>All</code> or <code>chr1:2100001-2100030</code>.</td></tr>`;
     summaryEl.innerHTML = `<strong>Range Parser:</strong> Enter <code>All</code>, a chromosome (<code>chr1</code>), or an interval (<code>chr1:2100001-2100030</code>).`;
+    updatePhase2Kpis("—", "Invalid range", "—", "Check syntax", "—", "—", "—", "—");
     return;
   }
 
@@ -1871,7 +2070,7 @@ function renderSeqClust() {
 
     if (!filtered.length) {
       const emptyMsg = importedSeqClust.patterns.length === 0
-        ? "Imported Phase 2 summary metrics (per-pattern array not embedded in file). See summary below or click Reset to Interactive Demo."
+        ? "Imported Phase 2 summary metrics (per-pattern array not embedded in file). See summary below or click Reset to Demo."
         : "No imported SeqClust patterns match the current filters.";
       tbody.innerHTML = `<tr><td colspan="6" class="empty-row-cell">${escapeHtml(emptyMsg)}</td></tr>`;
     } else {
@@ -1881,12 +2080,24 @@ function renderSeqClust() {
           <td><code>${escapeHtml(formatChromLabel(p.chrom))}:${fmtNum(p.start)}–${fmtNum(p.end)}</code></td>
           <td class="num">${fmtNum(p.lengthBp)} bp</td>
           <td><span class="seq-code">${escapeHtml(p.seq)}</span></td>
-          <td>${renderSampleBitmapChips(p.mask, p.samples)}</td>
-          <td class="num impact-col impact-teal">${escapeHtml(p.sharedCount)} / ${escapeHtml(totalSamples)}</td>
+          <td>${renderSampleBitmapChips(p.mask, p.samples, p.bitmapHex)}</td>
+          <td class="num impact-col ${p.sharedCount >= totalSamples ? "impact-pos" : "impact-teal"}">${escapeHtml(p.sharedCount)} / ${escapeHtml(totalSamples)}</td>
         </tr>
       `).join("");
     }
-    summaryEl.innerHTML = `<strong>Imported Phase 2 Summary (${escapeHtml(importedSeqClust.fileName)}):</strong> Showing <strong>${fmtNum(filtered.length)}</strong> of ${fmtNum(importedSeqClust.totalReported)} clustered patterns.${importedSeqClust.note ? ` ${escapeHtml(importedSeqClust.note)}` : ""}`;
+    const longestImp = filtered.reduce((best, p) => (!best || p.lengthBp > best.lengthBp ? p : best), null);
+    const fullConserved = filtered.filter((p) => p.sharedCount >= totalSamples).reduce((acc, p) => acc + p.lengthBp, 0);
+    updatePhase2Kpis(
+      fmtNum(filtered.length),
+      `of ${fmtNum(importedSeqClust.totalReported)} reported`,
+      longestImp ? `${fmtNum(longestImp.lengthBp)} bp` : "—",
+      longestImp ? `${formatChromLabel(longestImp.chrom)}:${fmtNum(longestImp.start)}` : "No matching motif",
+      `${fmtNum(fullConserved)} bp`,
+      `${totalSamples}/${totalSamples} cohort samples`,
+      importedSeqClust.runtimeLabel || "Imported",
+      importedSeqClust.fileName
+    );
+    summaryEl.innerHTML = `<strong>Imported Phase 2 Output (${escapeHtml(importedSeqClust.fileName)}):</strong> Showing <strong>${fmtNum(filtered.length)}</strong> of ${fmtNum(importedSeqClust.totalReported)} clustered patterns.${importedSeqClust.note ? ` ${escapeHtml(importedSeqClust.note)}` : ""}`;
     return;
   }
 
@@ -1900,6 +2111,7 @@ function renderSeqClust() {
   if (!filteredPos.length) {
     tbody.innerHTML = `<tr><td colspan="6" class="empty-row-cell">No profiled positions fall inside <code>${escapeHtml(rangeEl.value)}</code>. Try <code>chr1:2100001-2100030</code> or <code>All</code>.</td></tr>`;
     summaryEl.innerHTML = `<strong>SeqClust Output:</strong> 0 positions in selected genomic window.`;
+    updatePhase2Kpis("0", "No positions in range", "—", "Adjust range filter", "0 bp", "4/4 samples", "0", "0 bp scanned");
     return;
   }
 
@@ -1926,74 +2138,166 @@ function renderSeqClust() {
 
   const longest = patterns.reduce((best, p) => (!best || (p.end - p.start) > (best.end - best.start) ? p : best), null);
   const conservedAll4 = patterns.filter((p) => p.mask === 15).reduce((acc, p) => acc + (p.end - p.start + 1), 0);
+  const longestLen = longest ? longest.end - longest.start + 1 : 0;
+  updatePhase2Kpis(
+    fmtNum(patterns.length),
+    `${maxOverlap === 0 ? "0 bp contiguous" : "1 bp overlap"} · min ${minShared}/4`,
+    longest ? `${fmtNum(longestLen)} bp` : "—",
+    longest ? `${formatChromLabel(longest.chrom)}:${fmtNum(longest.start)}–${fmtNum(longest.end)}` : "No pattern",
+    `${fmtNum(conservedAll4)} bp`,
+    `Strict 4/4 conserved (${fmtNum(filteredPos.length)} bp locus)`,
+    fmtNum(bitmaskOps),
+    "Integer bitwise AND ops"
+  );
   const longestText = longest
-    ? `<strong>${longest.end - longest.start + 1} bp</strong> (<code>${escapeHtml(formatChromLabel(longest.chrom))}:${fmtNum(longest.start)}–${fmtNum(longest.end)}</code>, <code>0x${longest.mask.toString(16).toUpperCase()}</code>)`
+    ? `<strong>${longestLen} bp</strong> (<code>${escapeHtml(formatChromLabel(longest.chrom))}:${fmtNum(longest.start)}–${fmtNum(longest.end)}</code>, <code>0x${longest.mask.toString(16).toUpperCase()}</code>)`
     : "—";
   summaryEl.innerHTML = `
     <strong>SeqClust Bitmask Summary:</strong> Discovered <strong>${fmtNum(patterns.length)}</strong> maximal shared patterns across <strong>${fmtNum(filteredPos.length)} bp</strong> (mode: <code>${maxOverlap === 0 ? "0 bp contiguous" : "1 bp overlap"}</code>, <code>${fmtNum(bitmaskOps)}</code> integer bitwise intersections). Longest shared motif: ${longestText} · Strict 4/4 conserved bases: <strong>${fmtNum(conservedAll4)} bp</strong>.
   `;
 }
 
-function tryImportPhase2Json(obj, fileName) {
-  const lname = String(fileName || "").toLowerCase();
-  const phaseStr = String(obj.phase || obj.algorithm || obj.module || "").toLowerCase();
-  const rawList = obj.shared_patterns || obj.patterns || obj.clusters || (obj.seqclust && (obj.seqclust.shared_patterns || obj.seqclust.patterns));
-  const looksPhase2 = lname.includes("seqclust") || lname.includes("p2_")
-    || phaseStr.includes("seqclust") || phaseStr.includes("phase2") || phaseStr.includes("phase 2")
-    || Array.isArray(rawList) || (obj.seqclust && typeof obj.seqclust === "object");
-  if (!looksPhase2) return false;
-
-  const list = Array.isArray(rawList) ? rawList : [];
-  const sampleNames = Array.isArray(obj.samples || obj.sample_ids) ? (obj.samples || obj.sample_ids) : [];
-  const totalSamples = toFiniteNumber(obj.num_samples || obj.sample_count || sampleNames.length, 4);
-
-  const normalized = list.slice(0, 200).map((item, idx) => {
+function normalizePhase2PatternList(rawList, fallbackSamples = 4) {
+  return rawList.slice(0, 200).map((item, idx) => {
     const chrom = item.chrom || item.chromosome || "chr1";
-    const start = toFiniteNumber(item.start || item.start_pos || item.pos, idx + 1);
-    const end = toFiniteNumber(item.end || item.end_pos, start);
-    const seq = String(item.sequence || item.shared_sequence || item.consensus || item.seq || "—");
-    let mask = 0;
-    if (typeof item.sample_bitmap === "number") mask = item.sample_bitmap;
-    else if (typeof item.mask === "number") mask = item.mask;
-    else if (typeof item.bitmap === "number") mask = item.bitmap;
-    else if (typeof item.sample_bitmap === "string") mask = parseInt(item.sample_bitmap, 16) || parseInt(item.sample_bitmap, 2) || 0;
-    else if (typeof item.bitmap_hex === "string") mask = parseInt(item.bitmap_hex, 16) || 0;
-    const itemSamples = Array.isArray(item.samples || item.sample_ids) ? (item.samples || item.sample_ids) : null;
-    const sharedCount = toFiniteNumber(item.shared_count || item.sample_count || (itemSamples ? itemSamples.length : popcountBits(mask)), 2);
+    const start = toFiniteNumber(item.start ?? item.start_pos ?? item.pos, idx + 1);
+    const end = toFiniteNumber(item.end ?? item.end_pos, start);
+    const seq = String(item.pattern_seq || item.sequence || item.shared_sequence || item.consensus || item.seq || "—");
+    const bitmapHex = normalizeBitmapHex(
+      item.sample_bitmap ?? item.mask ?? item.bitmap,
+      item.sample_bitmap_hex || item.bitmap_hex
+    );
+    const maskNum = parseInt(bitmapHex.slice(2), 16);
+    const mask = Number.isSafeInteger(maskNum) ? maskNum : 0;
+    const itemSamples = Array.isArray(item.sample_ids || item.samples)
+      ? (item.sample_ids || item.samples)
+      : (typeof item.sample_ids === "string" && item.sample_ids.trim() ? item.sample_ids.split(",").map((s) => s.trim()).filter(Boolean) : null);
+    const sharedCount = toFiniteNumber(
+      item.sample_count ?? item.shared_count ?? (itemSamples ? itemSamples.length : popcountBits(mask)),
+      Math.min(2, fallbackSamples)
+    );
     return {
       id: item.pattern_id || item.id || `P2-${String(idx + 1).padStart(3, "0")}`,
       chrom,
       start,
       end,
-      lengthBp: toFiniteNumber(item.length || item.length_bp, Math.max(1, end - start + 1)),
+      lengthBp: toFiniteNumber(item.length_bp ?? item.length, Math.max(1, end - start + 1)),
       seq,
       mask,
+      bitmapHex,
       samples: itemSamples,
       sharedCount
     };
   });
+}
 
+function tryImportPhase2Json(obj, fileName) {
+  const lname = String(fileName || "").toLowerCase();
+  const phaseStr = String(obj.pipeline_phase || obj.phase || obj.algorithm || obj.module || "").toLowerCase();
+  let rawList = obj.top_patterns || obj.shared_patterns || obj.patterns || obj.clusters
+    || (obj.seqclust && (obj.seqclust.top_patterns || obj.seqclust.shared_patterns || obj.seqclust.patterns));
+
+  // Support real seqclust_interval_index.json ({ chromosomes: { chr1: { nodes: [...] } } })
+  if (!Array.isArray(rawList) && obj.chromosomes && typeof obj.chromosomes === "object") {
+    const extracted = [];
+    for (const chromEntry of Object.values(obj.chromosomes)) {
+      if (chromEntry && Array.isArray(chromEntry.nodes)) {
+        for (const node of chromEntry.nodes) {
+          if (node && (node.pattern_id || node.pattern_seq || node.sample_bitmap_hex)) extracted.push(node);
+        }
+      }
+    }
+    if (extracted.length) rawList = extracted;
+  }
+
+  const looksPhase2 = lname.includes("seqclust") || lname.includes("p2_")
+    || phaseStr.includes("seqclust") || phaseStr.includes("phase2") || phaseStr.includes("phase 2")
+    || Array.isArray(rawList) || obj.shared_patterns_count != null
+    || (obj.seqclust && typeof obj.seqclust === "object");
+  if (!looksPhase2) return false;
+
+  const list = Array.isArray(rawList) ? rawList : [];
+  const sampleNames = Array.isArray(obj.sample_ids || obj.samples)
+    ? (obj.sample_ids || obj.samples)
+    : (obj.sample_id_map && typeof obj.sample_id_map === "object" ? Object.keys(obj.sample_id_map) : []);
+  const totalSamples = toFiniteNumber(
+    obj.total_samples ?? obj.num_samples ?? obj.sample_count ?? (sampleNames.length || null),
+    4
+  );
+  const normalized = normalizePhase2PatternList(list, totalSamples);
   const summaryObj = obj.summary || obj.seqclust || {};
+  const paramsObj = obj.parameters || {};
   const totalReported = toFiniteNumber(
-    obj.total_patterns ?? obj.pattern_count ?? summaryObj.total_patterns ?? summaryObj.pattern_count,
+    obj.shared_patterns_count ?? obj.total_patterns ?? obj.pattern_count ?? summaryObj.shared_patterns_count ?? summaryObj.total_patterns,
     normalized.length
   );
+
   const noteParts = [];
-  const elapsed = obj.elapsed_sec ?? summaryObj.elapsed_sec ?? obj.wall_clock_sec;
-  const minSh = obj.min_shared_samples ?? summaryObj.min_shared_samples;
-  const baseCnt = obj.total_bases_clustered ?? summaryObj.total_bases_clustered ?? obj.clustered_bases;
-  if (elapsed != null) noteParts.push(`Runtime: ${toFiniteNumber(elapsed)} s`);
+  let runtimeLabel = "Imported";
+  if (obj.runtime_ms != null) {
+    const ms = toFiniteNumber(obj.runtime_ms, 0);
+    runtimeLabel = `${ms.toFixed(1)} ms`;
+    noteParts.push(`Runtime: ${runtimeLabel}`);
+  } else if (obj.elapsed_sec != null || summaryObj.elapsed_sec != null || obj.wall_clock_sec != null) {
+    const sec = toFiniteNumber(obj.elapsed_sec ?? summaryObj.elapsed_sec ?? obj.wall_clock_sec, 0);
+    runtimeLabel = `${sec} s`;
+    noteParts.push(`Runtime: ${runtimeLabel}`);
+  }
+  const minSh = paramsObj.min_samples ?? obj.min_shared_samples ?? summaryObj.min_shared_samples;
+  const baseCnt = obj.total_input_rows ?? obj.total_bases_clustered ?? summaryObj.total_bases_clustered ?? obj.clustered_bases;
   if (minSh != null) noteParts.push(`Min Shared: ${toFiniteNumber(minSh)}`);
-  if (baseCnt != null) noteParts.push(`Clustered Bases: ${fmtNum(toFiniteNumber(baseCnt))}`);
+  if (baseCnt != null) noteParts.push(`Profiled Rows: ${fmtNum(toFiniteNumber(baseCnt))}`);
 
   importedSeqClust = {
     fileName,
     patterns: normalized,
     totalReported,
     totalSamples,
+    runtimeLabel,
     note: noteParts.join(" · ")
   };
 
+  const pill = document.getElementById("seqclust-source-pill");
+  const resetBtn = document.getElementById("btn-seqclust-reset");
+  if (pill) pill.textContent = `Imported (${fileName})`;
+  if (resetBtn) resetBtn.hidden = false;
+  renderSeqClust();
+  return true;
+}
+
+function tryImportPhase2Tsv(txt, fileName) {
+  const lines = String(txt || "").trim().split(/\r?\n/).filter(Boolean);
+  if (lines.length < 2) return false;
+  const hdr = lines[0].split("\t").map((c) => c.trim().toLowerCase());
+  if (!hdr.includes("pattern_id") && !hdr.includes("sample_bitmap_hex")) return false;
+  const idxOf = (name) => hdr.indexOf(name);
+  const items = [];
+  let maxSamples = 2;
+  for (let i = 1; i < lines.length && items.length < 200; i++) {
+    const cols = lines[i].split("\t");
+    const sampleCount = toFiniteNumber(cols[idxOf("sample_count")], 2);
+    maxSamples = Math.max(maxSamples, sampleCount);
+    items.push({
+      pattern_id: cols[idxOf("pattern_id")],
+      chrom: cols[idxOf("chrom")],
+      start: cols[idxOf("start")],
+      end: cols[idxOf("end")],
+      length_bp: cols[idxOf("length_bp")],
+      pattern_seq: cols[idxOf("pattern_seq")],
+      sample_count: sampleCount,
+      sample_bitmap_hex: cols[idxOf("sample_bitmap_hex")],
+      sample_ids: idxOf("sample_ids") >= 0 ? cols[idxOf("sample_ids")] : ""
+    });
+  }
+  if (!items.length) return false;
+  importedSeqClust = {
+    fileName,
+    patterns: normalizePhase2PatternList(items, maxSamples),
+    totalReported: lines.length - 1,
+    totalSamples: maxSamples,
+    runtimeLabel: "TSV Import",
+    note: `Parsed ${fmtNum(items.length)} rows from TSV`
+  };
   const pill = document.getElementById("seqclust-source-pill");
   const resetBtn = document.getElementById("btn-seqclust-reset");
   if (pill) pill.textContent = `Imported (${fileName})`;
@@ -2055,9 +2359,9 @@ function buildContigClustProfile() {
       lowQualPct = 11;
     } else if (i < 98) {
       depth = 15 + (i % 4);
-      misRate = 0.24 + (i % 3) * 0.02;
-      indelRate = 0.14 + (i % 3) * 0.02;
-      lowQualPct = 36 + (i % 4) * 3;
+      misRate = 0.08;
+      indelRate = 0.05;
+      lowQualPct = 38 + (i % 4) * 3;
     } else if (i < 110) {
       depth = 31 + (i % 4);
       misRate = 0.03;
@@ -2107,15 +2411,15 @@ const CONTIGCLUST_DEMO_BASES = buildContigClustProfile();
 
 function classifyContigBase(b, mismatchThresh, indelThresh) {
   const depth = Math.max(1, b.depth);
+  const matchPct = (b.cigarMatch / depth) * 100;
   const misPct = (b.cigarMismatch / depth) * 100;
   const indelPct = ((b.cigarDel + b.cigarIns) / depth) * 100;
-  if (b.lowQualPct >= 30 || b.depth < 8 || (misPct >= mismatchThresh && indelPct >= indelThresh)) {
-    return "LOW_QUALITY_COMPLEX";
-  }
   if (indelPct >= indelThresh) return "INDEL_ENRICHED";
   if (misPct >= mismatchThresh) return "VARIANT_MISMATCH_RICH";
-  if (b.gcPct >= 60) return "HIGH_GC_CONSERVED";
-  return "CONSERVED_MATCH";
+  if (b.lowQualPct >= 30 || b.depth < 8) return "LOW_QUALITY_COMPLEX";
+  if (matchPct >= 85 && b.gcPct >= 60) return "HIGH_GC_CONSERVED";
+  if (matchPct >= 85) return "CONSERVED_MATCH";
+  return "MIXED_FEATURE";
 }
 
 function runContigClustSegmentation(bases, mismatchThresh, indelThresh) {
@@ -2185,10 +2489,24 @@ function selectContigById(id) {
     el.classList.toggle("selected", el.dataset.contigId === id);
   });
   document.querySelectorAll("tr.contig-row").forEach((el) => {
-    el.classList.toggle("selected", el.dataset.contigId === id);
+    const sel = el.dataset.contigId === id;
+    el.classList.toggle("selected", sel);
+    el.setAttribute("aria-selected", sel ? "true" : "false");
   });
   const found = currentContigs.find((c) => c.id === id) || null;
   updateContigDetailPanel(found);
+}
+
+function updatePhase3Kpis(count, countSub, meanLen, meanLenSub, comp, compSub, depth, depthSub) {
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  set("p3-kpi-count", count);
+  set("p3-kpi-count-sub", countSub);
+  set("p3-kpi-meanlen", meanLen);
+  set("p3-kpi-meanlen-sub", meanLenSub);
+  set("p3-kpi-compaction", comp);
+  set("p3-kpi-compaction-sub", compSub);
+  set("p3-kpi-depth", depth);
+  set("p3-kpi-depth-sub", depthSub);
 }
 
 function renderContigClust() {
@@ -2200,6 +2518,8 @@ function renderContigClust() {
   const mismatchThresh = parseInt(misEl.value, 10) || 20;
   const indelThresh = parseInt(indelEl.value, 10) || 15;
   const classFilter = filterEl.value || "ALL";
+  misEl.disabled = Boolean(importedContigClust);
+  indelEl.disabled = Boolean(importedContigClust);
   document.getElementById("val-cc-mismatch").textContent = `${mismatchThresh}%`;
   document.getElementById("val-cc-indel").textContent = `${indelThresh}%`;
 
@@ -2226,6 +2546,7 @@ function renderContigClust() {
     summaryEl.innerHTML = importedContigClust
       ? `<strong>Imported Phase 3 Summary (${escapeHtml(importedContigClust.fileName)}):</strong> ${escapeHtml(importedContigClust.note || "Summary loaded.")}`
       : "No contigs segmented.";
+    updatePhase3Kpis("0", "No segments loaded", "—", "—", "—", "—", "—", "—");
     updateContigDetailPanel(null);
     return;
   }
@@ -2252,11 +2573,17 @@ function renderContigClust() {
 
   const first = allContigs[0];
   const last = allContigs[allContigs.length - 1];
-  const totalBp = allContigs.reduce((acc, c) => acc + c.lengthBp, 0);
-  const midPos = Math.round((first.start + last.end) / 2);
+  const totalBp = allContigs.reduce((acc, c) => acc + Math.max(1, c.lengthBp), 0);
+  const weightedDepthSum = allContigs.reduce((acc, c) => acc + c.meanDepth * Math.max(1, c.lengthBp), 0);
+  const weightedMeanDepth = weightedDepthSum / Math.max(1, totalBp);
+  const distinctClasses = new Set(allContigs.map((c) => c.featureClass)).size;
+  const sameChrom = formatChromLabel(first.chrom) === formatChromLabel(last.chrom);
+  const midLabel = sameChrom
+    ? `Mid: ${fmtNum(Math.round((first.start + last.end) / 2))} (${fmtNum(totalBp)} bp · ${fmtNum(allContigs.length)} contigs)`
+    : `Multi-Chrom Span (${fmtNum(totalBp)} bp · ${fmtNum(allContigs.length)} contigs)`;
   axisEl.innerHTML = `
     <span>${escapeHtml(formatChromLabel(first.chrom))}:${fmtNum(first.start)}</span>
-    <span>Mid: ${fmtNum(midPos)} (${fmtNum(totalBp)} bp · ${fmtNum(allContigs.length)} contigs)</span>
+    <span>${escapeHtml(midLabel)}</span>
     <span>${escapeHtml(formatChromLabel(last.chrom))}:${fmtNum(last.end)}</span>
   `;
 
@@ -2267,7 +2594,7 @@ function renderContigClust() {
       const meta = CONTIG_CLASS_META[c.featureClass] || CONTIG_CLASS_META.CONSERVED_MATCH;
       const selected = selectedContigId === c.id;
       return `
-        <tr class="contig-row${selected ? " selected" : ""}" data-contig-id="${escapeHtml(c.id)}">
+        <tr class="contig-row${selected ? " selected" : ""}" data-contig-id="${escapeHtml(c.id)}" tabindex="0" aria-selected="${selected ? "true" : "false"}">
           <td><code>${escapeHtml(c.id)}</code></td>
           <td><code>${escapeHtml(formatChromLabel(c.chrom))}:${fmtNum(c.start)}–${fmtNum(c.end)}</code></td>
           <td class="num">${fmtNum(c.lengthBp)} bp</td>
@@ -2281,7 +2608,7 @@ function renderContigClust() {
     }).join("");
   }
 
-  // Bind hover tooltip + click selection on track segments & table rows
+  // Bind hover tooltip + click/keyboard selection on track segments & table rows
   const wrap = document.getElementById("contig-track-wrap");
   const showSegTip = (segBtn) => {
     const c = allContigs.find((x) => x.id === segBtn.dataset.contigId);
@@ -2298,7 +2625,7 @@ function renderContigClust() {
     const wRect = wrap.getBoundingClientRect();
     const sRect = segBtn.getBoundingClientRect();
     const center = sRect.left - wRect.left + sRect.width / 2;
-    const left = Math.min(wRect.width - tipEl.offsetWidth - 6, Math.max(6, center - tipEl.offsetWidth / 2));
+    const left = Math.max(6, Math.min(wRect.width - tipEl.offsetWidth - 6, center - tipEl.offsetWidth / 2));
     tipEl.style.left = `${left}px`;
     tipEl.style.top = `${sRect.height + 10}px`;
   };
@@ -2316,41 +2643,51 @@ function renderContigClust() {
 
   tbody.querySelectorAll("tr.contig-row").forEach((row) => {
     row.addEventListener("click", () => selectContigById(row.dataset.contigId));
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        selectContigById(row.dataset.contigId);
+      }
+    });
   });
 
   const activeSelection = visibleContigs.find((c) => c.id === selectedContigId) || visibleContigs[0] || allContigs[0];
   if (activeSelection) {
     selectedContigId = activeSelection.id;
     trackEl.querySelectorAll(".contig-seg").forEach((el) => el.classList.toggle("selected", el.dataset.contigId === selectedContigId));
-    tbody.querySelectorAll("tr.contig-row").forEach((el) => el.classList.toggle("selected", el.dataset.contigId === selectedContigId));
+    tbody.querySelectorAll("tr.contig-row").forEach((el) => {
+      const sel = el.dataset.contigId === selectedContigId;
+      el.classList.toggle("selected", sel);
+      el.setAttribute("aria-selected", sel ? "true" : "false");
+    });
     updateContigDetailPanel(activeSelection);
   }
 
   const compression = (totalBp / Math.max(1, allContigs.length)).toFixed(1);
+  updatePhase3Kpis(
+    fmtNum(visibleContigs.length),
+    classFilter === "ALL" ? `${distinctClasses} active feature classes` : `Filtered from ${fmtNum(allContigs.length)} total`,
+    `${compression} bp`,
+    `${fmtNum(totalBp)} profiled bases`,
+    `${compression}x`,
+    "Base-to-contig compaction",
+    `${weightedMeanDepth.toFixed(1)}x`,
+    importedContigClust ? importedContigClust.fileName : "Base-weighted depth"
+  );
+
   if (importedContigClust) {
-    summaryEl.innerHTML = `<strong>Imported Phase 3 Summary (${escapeHtml(importedContigClust.fileName)}):</strong> Showing <strong>${fmtNum(visibleContigs.length)}</strong> of ${fmtNum(allContigs.length)} contigs (mean length <strong>${compression} bp</strong>).${importedContigClust.note ? ` ${escapeHtml(importedContigClust.note)}` : ""}`;
+    summaryEl.innerHTML = `<strong>Imported Phase 3 Output (${escapeHtml(importedContigClust.fileName)}):</strong> Showing <strong>${fmtNum(visibleContigs.length)}</strong> of ${fmtNum(allContigs.length)} contigs (mean length <strong>${compression} bp</strong>).${importedContigClust.note ? ` ${escapeHtml(importedContigClust.note)}` : ""}`;
   } else {
     summaryEl.innerHTML = `<strong>ContigClust Single-Pass Summary:</strong> Segmented <strong>${fmtNum(totalBp)} profiled bases</strong> into <strong>${fmtNum(allContigs.length)}</strong> contiguous feature contigs (mean <strong>${compression} bp/contig</strong>, ${compression}x interval compaction) at <code>mismatch ≥ ${mismatchThresh}%</code> and <code>indel ≥ ${indelThresh}%</code>.`;
   }
 }
 
-function tryImportPhase3Json(obj, fileName) {
-  const lname = String(fileName || "").toLowerCase();
-  const phaseStr = String(obj.phase || obj.algorithm || obj.module || "").toLowerCase();
-  const rawList = obj.contigs || obj.segments || (obj.contigclust && (obj.contigclust.contigs || obj.contigclust.segments));
-  const summaryObj = obj.summary || obj.contigclust || {};
-  const classDist = obj.class_distribution || obj.class_counts || summaryObj.class_distribution || summaryObj.class_counts;
-  const looksPhase3 = lname.includes("contigclust") || lname.includes("p3_")
-    || phaseStr.includes("contigclust") || phaseStr.includes("phase3") || phaseStr.includes("phase 3")
-    || Array.isArray(rawList) || (obj.contigclust && typeof obj.contigclust === "object")
-    || (classDist && typeof classDist === "object");
-  if (!looksPhase3) return false;
-
-  const list = Array.isArray(rawList) ? rawList : [];
+function normalizePhase3ContigList(list) {
   const validClasses = new Set(Object.keys(CONTIG_CLASS_META));
   const normalizeClass = (raw) => {
     const up = String(raw || "CONSERVED_MATCH").toUpperCase().trim();
     if (validClasses.has(up)) return up;
+    if (up.includes("MIXED")) return "MIXED_FEATURE";
     if (up.includes("GC")) return "HIGH_GC_CONSERVED";
     if (up.includes("INDEL")) return "INDEL_ENRICHED";
     if (up.includes("VAR") || up.includes("MISMATCH")) return "VARIANT_MISMATCH_RICH";
@@ -2358,34 +2695,84 @@ function tryImportPhase3Json(obj, fileName) {
     return "CONSERVED_MATCH";
   };
 
-  const normalized = list.slice(0, 200).map((item, idx) => {
+  return list.slice(0, 200).map((item, idx) => {
     const chrom = item.chrom || item.chromosome || "chr1";
-    const start = toFiniteNumber(item.start || item.start_pos, idx + 1);
-    const end = toFiniteNumber(item.end || item.end_pos, start);
-    const matchPct = toFiniteNumber(item.match_pct != null ? item.match_pct : (item.match_rate != null ? item.match_rate * 100 : 95), 95);
-    const mismatchPct = toFiniteNumber(item.mismatch_pct != null ? item.mismatch_pct : (item.mismatch_rate != null ? item.mismatch_rate * 100 : 3), 3);
-    const indelPct = toFiniteNumber(item.indel_pct != null ? item.indel_pct : (item.indel_rate != null ? item.indel_rate * 100 : 1), 1);
+    const start = toFiniteNumber(item.start ?? item.start_pos, idx + 1);
+    const end = toFiniteNumber(item.end ?? item.end_pos, start);
+    const matchPct = toFiniteNumber(
+      item.mean_match_pct ?? item.match_pct ?? (item.match_rate != null ? item.match_rate * 100 : null),
+      95
+    );
+    const mismatchPct = toFiniteNumber(
+      item.mean_mismatch_pct ?? item.mismatch_pct ?? (item.mismatch_rate != null ? item.mismatch_rate * 100 : null),
+      3
+    );
+    const indelPct = toFiniteNumber(
+      item.mean_indel_pct ?? item.indel_pct ?? (item.indel_rate != null ? item.indel_rate * 100 : null),
+      1
+    );
     return {
       id: item.contig_id || item.id || `CC-${String(idx + 1).padStart(2, "0")}`,
       chrom,
       start,
       end,
-      lengthBp: toFiniteNumber(item.length || item.length_bp, Math.max(1, end - start + 1)),
-      featureClass: normalizeClass(item.feature_class || item.contig_class || item.class || item.label),
+      lengthBp: toFiniteNumber(item.length_bp ?? item.length, Math.max(1, end - start + 1)),
+      featureClass: normalizeClass(item.class_label || item.feature_class || item.contig_class || item.class || item.label),
       consensusSeq: String(item.consensus_seq || item.consensus || item.sequence || "—"),
-      meanDepth: toFiniteNumber(item.mean_depth || item.avg_depth || item.depth, 0),
+      meanDepth: toFiniteNumber(item.mean_cov ?? item.mean_depth ?? item.avg_depth ?? item.depth, 0),
       matchPct,
       mismatchPct,
       indelPct,
-      gcPct: toFiniteNumber(item.gc_pct != null ? item.gc_pct : item.mean_gc_pct, 50)
+      gcPct: toFiniteNumber(item.mean_gc_pct ?? item.gc_pct, 50)
     };
   });
+}
+
+function tryImportPhase3Json(obj, fileName) {
+  const lname = String(fileName || "").toLowerCase();
+  const phaseStr = String(obj.pipeline_phase || obj.phase || obj.algorithm || obj.module || "").toLowerCase();
+  let rawList = obj.contigs || obj.segments || (obj.contigclust && (obj.contigclust.contigs || obj.contigclust.segments));
+
+  // Support real contigclust_index.json ({ chromosomes: { chr1: { leaf_blocks: [{ entries: [...] }] } } })
+  if (!Array.isArray(rawList) && obj.chromosomes && typeof obj.chromosomes === "object") {
+    const extracted = [];
+    for (const chromEntry of Object.values(obj.chromosomes)) {
+      if (chromEntry && Array.isArray(chromEntry.leaf_blocks)) {
+        for (const blk of chromEntry.leaf_blocks) {
+          if (blk && Array.isArray(blk.entries)) {
+            for (const entry of blk.entries) extracted.push(entry);
+          }
+        }
+      }
+    }
+    if (extracted.length) rawList = extracted;
+  }
+
+  // Support real p3_contigclust_summary.json ({ longest_contig: {...}, class_counts: {...} })
+  if (!Array.isArray(rawList) && obj.longest_contig && typeof obj.longest_contig === "object") {
+    rawList = [obj.longest_contig];
+  }
+
+  const summaryObj = obj.summary || obj.contigclust || {};
+  const classDist = obj.class_counts || obj.class_distribution || summaryObj.class_counts || summaryObj.class_distribution;
+  const looksPhase3 = lname.includes("contigclust") || lname.includes("p3_")
+    || phaseStr.includes("contigclust") || phaseStr.includes("phase3") || phaseStr.includes("phase 3")
+    || Array.isArray(rawList) || (obj.contigclust && typeof obj.contigclust === "object")
+    || (classDist && typeof classDist === "object");
+  if (!looksPhase3) return false;
+
+  const list = Array.isArray(rawList) ? rawList : [];
+  const normalized = normalizePhase3ContigList(list);
 
   const noteParts = [];
   const totalContigs = toFiniteNumber(obj.total_contigs ?? obj.contig_count ?? summaryObj.total_contigs ?? summaryObj.contig_count, normalized.length);
   if (totalContigs) noteParts.push(`Total Contigs: ${fmtNum(totalContigs)}`);
-  const elapsed = obj.elapsed_sec ?? summaryObj.elapsed_sec ?? obj.wall_clock_sec;
-  if (elapsed != null) noteParts.push(`Runtime: ${toFiniteNumber(elapsed)} s`);
+  if (obj.runtime_ms != null) {
+    noteParts.push(`Runtime: ${toFiniteNumber(obj.runtime_ms, 0).toFixed(1)} ms`);
+  } else {
+    const elapsed = obj.elapsed_sec ?? summaryObj.elapsed_sec ?? obj.wall_clock_sec;
+    if (elapsed != null) noteParts.push(`Runtime: ${toFiniteNumber(elapsed)} s`);
+  }
   if (classDist && typeof classDist === "object") {
     const dist = Object.entries(classDist).map(([k, v]) => `${k}=${v}`).join(", ");
     if (dist) noteParts.push(`Classes: ${dist}`);
@@ -2398,6 +2785,46 @@ function tryImportPhase3Json(obj, fileName) {
   };
   selectedContigId = normalized[0] ? normalized[0].id : null;
 
+  const pill = document.getElementById("contigclust-source-pill");
+  const resetBtn = document.getElementById("btn-contigclust-reset");
+  if (pill) pill.textContent = `Imported (${fileName})`;
+  if (resetBtn) resetBtn.hidden = false;
+  renderContigClust();
+  return true;
+}
+
+function tryImportPhase3Tsv(txt, fileName) {
+  const lines = String(txt || "").trim().split(/\r?\n/).filter(Boolean);
+  if (lines.length < 2) return false;
+  const hdr = lines[0].split("\t").map((c) => c.trim().toLowerCase());
+  if (!hdr.includes("contig_id") && !hdr.includes("class_label")) return false;
+  const idxOf = (name) => hdr.indexOf(name);
+  const items = [];
+  for (let i = 1; i < lines.length && items.length < 200; i++) {
+    const cols = lines[i].split("\t");
+    items.push({
+      contig_id: cols[idxOf("contig_id")],
+      chrom: cols[idxOf("chrom")],
+      start: cols[idxOf("start")],
+      end: cols[idxOf("end")],
+      length_bp: cols[idxOf("length_bp")],
+      class_label: cols[idxOf("class_label")],
+      mean_cov: cols[idxOf("mean_cov")],
+      mean_match_pct: cols[idxOf("mean_match_pct")],
+      mean_mismatch_pct: cols[idxOf("mean_mismatch_pct")],
+      mean_indel_pct: cols[idxOf("mean_indel_pct")],
+      mean_gc_pct: cols[idxOf("mean_gc_pct")],
+      consensus_seq: idxOf("consensus_seq") >= 0 ? cols[idxOf("consensus_seq")] : "—"
+    });
+  }
+  if (!items.length) return false;
+  const normalized = normalizePhase3ContigList(items);
+  importedContigClust = {
+    fileName,
+    contigs: normalized,
+    note: `Parsed ${fmtNum(normalized.length)} of ${fmtNum(lines.length - 1)} contigs from TSV`
+  };
+  selectedContigId = normalized[0] ? normalized[0].id : null;
   const pill = document.getElementById("contigclust-source-pill");
   const resetBtn = document.getElementById("btn-contigclust-reset");
   if (pill) pill.textContent = `Imported (${fileName})`;
@@ -2438,11 +2865,18 @@ function initLiveLab() {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (ev) => {
-      inputText.value = String(ev.target.result || "");
-      runLabPartitioning();
-      showToast(`Loaded ${file.name} into Partitioning Sandbox`);
+    reader.onerror = () => {
+      showToast(`Could not read ${file.name}`, true);
       e.target.value = "";
+    };
+    reader.onload = (ev) => {
+      try {
+        inputText.value = String(ev.target.result || "");
+        runLabPartitioning();
+        showToast(`Loaded ${file.name} into Partitioning Sandbox`);
+      } finally {
+        e.target.value = "";
+      }
     };
     reader.readAsText(file);
   });

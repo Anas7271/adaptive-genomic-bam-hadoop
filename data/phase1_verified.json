@@ -14,7 +14,7 @@
     "sampleBamMb": 327.0,
     "samplingRatePct": 2.0,
     "filterFlags": "-F 0x704 -q 20",
-    "samplingFilterFlags": "-F 0x400 -q 20 -s 42.02",
+    "samplingFilterFlags": "-F 0x704 -q 20 -s 42.02",
     "topChromosomes": [
       { "chrom": "1", "lengthBp": 249250621, "mappedReads": 12826609, "unmappedReads": 77020 },
       { "chrom": "2", "lengthBp": 243199373, "mappedReads": 13721856, "unmappedReads": 73461 },

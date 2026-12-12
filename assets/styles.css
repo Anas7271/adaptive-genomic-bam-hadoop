@@ -83,6 +83,10 @@ code {
   border: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 /* Full-Viewport Application Shell */
 .app-shell {
   display: flex;
@@ -99,10 +103,10 @@ code {
   flex-shrink: 0;
   background: var(--surface);
   border-right: 1px solid var(--border);
-  padding: 20px 16px;
+  padding: 16px 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 11px;
   z-index: 40;
   overflow-y: auto;
   transform: none;
@@ -112,7 +116,7 @@ code {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 2px 4px 12px;
+  padding: 2px 4px 10px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -164,18 +168,22 @@ body.drawer-open {
 }
 
 .nav-group-label {
-  font-size: 0.69rem;
+  font-size: 0.67rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
-  padding: 2px 8px 0;
+  padding: 2px 8px 2px;
+}
+
+.nav-group-spaced {
+  margin-top: 8px;
 }
 
 .side-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .side-link {
@@ -183,14 +191,14 @@ body.drawer-open {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 11px;
+  gap: 9px;
+  padding: 8px 10px;
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
   font-family: inherit;
-  font-size: 0.85rem;
+  font-size: 0.83rem;
   font-weight: 600;
   text-align: left;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
@@ -509,10 +517,13 @@ h1 {
 .btn:focus-visible,
 .file-btn:focus-within,
 .side-link:focus-visible,
+.sidebar-close:focus-visible,
+.mnav-btn:focus-visible,
 .jump-pill:focus-visible,
 .menu-toggle:focus-visible,
 .range-chip:focus-visible,
 .contig-seg:focus-visible,
+tr.contig-row:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 input[type="text"]:focus-visible,
@@ -1421,6 +1432,12 @@ canvas {
   border: 1px solid #c4b5fd;
 }
 
+.cc-mixed {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
 .contig-track-wrap {
   position: relative;
   width: 100%;
@@ -1440,7 +1457,9 @@ canvas {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
 }
 
 .contig-seg {
@@ -1471,7 +1490,7 @@ canvas {
 }
 
 .contig-seg.seg-variant {
-  background: #d97706;
+  background: #b45309;
 }
 
 .contig-seg.seg-indel {
@@ -1480,6 +1499,10 @@ canvas {
 
 .contig-seg.seg-lowqual {
   background: #7c3aed;
+}
+
+.contig-seg.seg-mixed {
+  background: #475569;
 }
 
 .contig-seg:hover,

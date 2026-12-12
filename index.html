@@ -35,8 +35,9 @@
         </button>
       </div>
 
-      <div class="nav-group-label">Workspace Pages</div>
       <nav class="side-nav" role="tablist" aria-orientation="vertical">
+        <div class="nav-group-label">Phase 1 · Profiling</div>
+
         <button class="side-link active" id="tab-btn-cluster" role="tab" aria-selected="true" aria-controls="tab-cluster" data-tab="cluster" tabindex="0">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="2" y="3" width="20" height="7" rx="2" />
@@ -68,15 +69,46 @@
           <span class="nav-chip">7.06x</span>
         </button>
 
-        <button class="side-link" id="tab-btn-lab" role="tab" aria-selected="false" aria-controls="tab-lab" data-tab="lab" tabindex="-1">
+        <button class="side-link" id="tab-btn-sandbox" role="tab" aria-selected="false" aria-controls="tab-sandbox" data-tab="sandbox" tabindex="-1">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 3h6" />
             <path d="M10 3v6.5L4.5 19a1.8 1.8 0 0 0 1.56 2.7h11.88a1.8 1.8 0 0 0 1.56-2.7L14 9.5V3" />
             <path d="M7.5 15h9" />
           </svg>
-          <span>Live Lab &amp; Phase 2–3</span>
-          <span class="nav-chip nav-chip-new">New</span>
+          <span>Partitioning Sandbox</span>
+          <span class="nav-chip nav-chip-new">Live</span>
         </button>
+
+        <div class="nav-group-label nav-group-spaced">Phase 2 &amp; 3 · Analytics</div>
+
+        <button class="side-link" id="tab-btn-phase2" role="tab" aria-selected="false" aria-controls="tab-phase2" data-tab="phase2" tabindex="-1">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="6" cy="6" r="3" />
+            <circle cx="18" cy="6" r="3" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="18" r="3" />
+            <line x1="9" y1="6" x2="15" y2="6" />
+            <line x1="6" y1="9" x2="6" y2="15" />
+            <line x1="18" y1="9" x2="18" y2="15" />
+            <line x1="9" y1="18" x2="15" y2="18" />
+          </svg>
+          <span>Phase 2 · SeqClust</span>
+          <span class="nav-chip">Ph 2</span>
+        </button>
+
+        <button class="side-link" id="tab-btn-phase3" role="tab" aria-selected="false" aria-controls="tab-phase3" data-tab="phase3" tabindex="-1">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="4" rx="1" />
+            <rect x="3" y="10" width="11" height="4" rx="1" />
+            <rect x="16" y="10" width="5" height="4" rx="1" />
+            <rect x="3" y="16" width="7" height="4" rx="1" />
+            <rect x="12" y="16" width="9" height="4" rx="1" />
+          </svg>
+          <span>Phase 3 · ContigClust</span>
+          <span class="nav-chip">Ph 3</span>
+        </button>
+
+        <div class="nav-group-label nav-group-spaced">Research Overview</div>
 
         <button class="side-link" id="tab-btn-architecture" role="tab" aria-selected="false" aria-controls="tab-architecture" data-tab="architecture" tabindex="-1">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -85,7 +117,7 @@
             <polyline points="2 12 12 17 22 12" />
           </svg>
           <span>Research Gap &amp; Roadmap</span>
-          <span class="nav-chip">Ph 1–3</span>
+          <span class="nav-chip">3 Ph</span>
         </button>
       </nav>
 
@@ -115,7 +147,7 @@
             <span>Import Cluster Output</span>
             <input type="file" id="cluster-file-input" class="sr-only" accept=".json,.tsv" />
           </label>
-          <p class="sidebar-upload-hint">Accepts p1_final_summary.json or window_analytics_10kb.tsv</p>
+          <p class="sidebar-upload-hint">Accepts Phase 1–3 JSON or TSV outputs</p>
         </div>
 
         <a class="btn btn-primary btn-full" href="https://github.com/Anas7271/adaptive-genomic-bam-hadoop" target="_blank" rel="noopener noreferrer" aria-label="View source repository on GitHub">
@@ -216,7 +248,7 @@
                 </table>
               </div>
               <div class="callout">
-                <strong>Key Engineering Insight:</strong> An early 102-fragment LPT layout cut reducer CV from 40.1% to 6.1% but slowed Maps (267.52 s) due to repeated <code>samtools</code> spawns and BGZF re-decompression. Switching to contiguous prefix-sum slicing (<code>p15a.sh</code>) reduced Maps by <strong>16.08%</strong> and Reduces by <strong>20.70%</strong> for a verified <strong>1.1118x</strong> speedup.
+                <strong>Key Engineering Insight:</strong> An early 102-fragment LPT layout cut reducer CV from 40.1% to 6.1% but slowed wall-clock makespan to 267.52 s due to repeated <code>samtools</code> spawns and BGZF re-decompression. Switching to contiguous prefix-sum slicing (<code>p15a.sh</code>) reduced Maps by <strong>16.08%</strong> and Reduces by <strong>20.70%</strong> for a verified <strong>1.1118x</strong> speedup.
               </div>
             </section>
 
@@ -366,7 +398,7 @@
                   <input type="range" id="sl-err" min="0.005" max="0.05" step="0.005" value="0.01" />
                 </div>
               </div>
-              <div class="callout" style="margin-top:16px">
+              <div class="callout">
                 <code>n₀ = Z² · p(1-p) / e²</code> → Required reads/stratum: <strong id="cochran-n0">—</strong> · Equivalent fraction across 200 chromosome strata (of 171.5M NA12878 reads): <strong id="cochran-pct">—</strong>
               </div>
             </section>
@@ -393,7 +425,7 @@
                   <input type="range" id="sl-n3" min="0.5" max="3.0" step="0.1" value="1.0" />
                 </div>
               </div>
-              <div class="callout" id="hlpt-whatif-out" style="margin-top:16px">—</div>
+              <div class="callout" id="hlpt-whatif-out">—</div>
             </section>
           </div>
         </section>
@@ -456,7 +488,7 @@
                     <input type="range" id="sl-mq" min="0" max="60" value="37" />
                   </div>
                 </div>
-                <div class="callout" id="jp-out" style="margin-top:16px">—</div>
+                <div class="callout" id="jp-out">—</div>
               </section>
             </div>
           </div>
@@ -483,9 +515,8 @@
           </section>
         </section>
 
-        <!-- TAB 4: LIVE LAB & PHASE 2–3 -->
-        <section id="tab-lab" class="panel" role="tabpanel" aria-labelledby="tab-btn-lab">
-          <!-- SECTION A: INPUT & ADAPTIVE PARTITIONING SANDBOX -->
+        <!-- TAB 4: PHASE 1 PARTITIONING SANDBOX -->
+        <section id="tab-sandbox" class="panel" role="tabpanel" aria-labelledby="tab-btn-sandbox">
           <section class="card" id="sec-input-lab">
             <div class="card-head">
               <div>
@@ -550,7 +581,7 @@
               </div>
             </div>
 
-            <div class="lab-subhead">Computed Adaptive Split Boundaries</div>
+            <div class="lab-subhead" id="sec-lab-splits">Computed Adaptive Split Boundaries</div>
             <div class="table-wrap">
               <table>
                 <thead>
@@ -567,16 +598,45 @@
               </table>
             </div>
           </section>
+        </section>
 
-          <!-- SECTION B: PHASE 2 SEQCLUST EXPLORER -->
+        <!-- TAB 5: PHASE 2 SEQCLUST -->
+        <section id="tab-phase2" class="panel" role="tabpanel" aria-labelledby="tab-btn-phase2">
+          <div class="kpi-grid" id="sec-p2-kpis">
+            <article class="kpi-card accent-teal">
+              <div class="kpi-label">Maximal Patterns</div>
+              <div class="kpi-value" id="p2-kpi-count">—</div>
+              <div class="kpi-sub" id="p2-kpi-count-sub">Shared cross-sample intervals</div>
+            </article>
+            <article class="kpi-card accent-green">
+              <div class="kpi-label">Longest Shared Motif</div>
+              <div class="kpi-value" id="p2-kpi-longest">—</div>
+              <div class="kpi-sub" id="p2-kpi-longest-sub">Max contiguous consensus span</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Strict Conserved Span</div>
+              <div class="kpi-value" id="p2-kpi-conserved">—</div>
+              <div class="kpi-sub" id="p2-kpi-conserved-sub">All cohort samples identical</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Bitwise Operations</div>
+              <div class="kpi-value" id="p2-kpi-ops">—</div>
+              <div class="kpi-sub" id="p2-kpi-ops-sub">Integer mask intersections</div>
+            </article>
+          </div>
+
           <section class="card" id="sec-seqclust">
             <div class="card-head">
               <div>
-                <h2>Phase 2 (SeqClust) Cross-Sample Pattern Explorer</h2>
-                <p class="card-desc">Integer bitmask intersection &amp; bottom-up interval merging across 4 cohort samples (<code>NA12878</code>, <code>NA12891</code>, <code>NA12892</code>, <code>HG00096</code>)</p>
+                <h2>Phase 2 · SeqClust Cross-Sample Pattern Explorer</h2>
+                <p class="card-desc">Integer bitmask intersection &amp; bottom-up interval merging across cohort profiles (<code>NA12878</code>, <code>NA12891</code>, <code>NA12892</code>, <code>HG00096</code> or imported <code>Phase2/p21.sh</code> outputs)</p>
               </div>
               <div class="viewer-controls">
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-seqclust-reset" hidden>Reset to Interactive Demo</button>
+                <label class="btn btn-secondary btn-sm file-btn" for="p2-file-input" title="Upload p2_seqclust_summary.json, seqclust_interval_index.json, or seqclust_patterns.tsv">
+                  <span>Import Phase 2 File</span>
+                  <input type="file" id="p2-file-input" class="sr-only" accept=".json,.tsv" />
+                </label>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-seqclust-reset" hidden>Reset to Demo</button>
                 <span class="pill pill-interactive" id="seqclust-source-pill">Live Bitmask Engine</span>
               </div>
             </div>
@@ -598,7 +658,7 @@
                 </select>
               </div>
               <div class="control-group">
-                <label for="sc-range-filter">Genomic Range Filter</label>
+                <label for="sc-range-filter">Genomic Range Query</label>
                 <input type="text" id="sc-range-filter" class="text-input" value="All" placeholder="All or chr1:2100001-2100030" autocomplete="off" />
               </div>
             </div>
@@ -619,7 +679,7 @@
               </div>
             </div>
 
-            <div class="table-wrap">
+            <div class="table-wrap" id="sec-p2-table">
               <table>
                 <thead>
                   <tr>
@@ -637,16 +697,45 @@
 
             <div class="callout" id="seqclust-summary">—</div>
           </section>
+        </section>
 
-          <!-- SECTION C: PHASE 3 CONTIGCLUST EXPLORER -->
+        <!-- TAB 6: PHASE 3 CONTIGCLUST -->
+        <section id="tab-phase3" class="panel" role="tabpanel" aria-labelledby="tab-btn-phase3">
+          <div class="kpi-grid" id="sec-p3-kpis">
+            <article class="kpi-card accent-teal">
+              <div class="kpi-label">Segmented Contigs</div>
+              <div class="kpi-value" id="p3-kpi-count">—</div>
+              <div class="kpi-sub" id="p3-kpi-count-sub">Single-pass feature runs</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Mean Contig Length</div>
+              <div class="kpi-value" id="p3-kpi-meanlen">—</div>
+              <div class="kpi-sub" id="p3-kpi-meanlen-sub">Average span per segment</div>
+            </article>
+            <article class="kpi-card accent-green">
+              <div class="kpi-label">Interval Compaction</div>
+              <div class="kpi-value" id="p3-kpi-compaction">—</div>
+              <div class="kpi-sub" id="p3-kpi-compaction-sub">Profiled bases per contig</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Weighted Mean Depth</div>
+              <div class="kpi-value" id="p3-kpi-depth">—</div>
+              <div class="kpi-sub" id="p3-kpi-depth-sub">Base-weighted read coverage</div>
+            </article>
+          </div>
+
           <section class="card" id="sec-contigclust">
             <div class="card-head">
               <div>
-                <h2>Phase 3 (ContigClust) Feature-Segmentation Explorer</h2>
-                <p class="card-desc">CIGAR &amp; GC% per-base feature classification with single-pass contig segmentation across a 120-bp profiled genomic locus</p>
+                <h2>Phase 3 · ContigClust Feature-Segmentation Explorer</h2>
+                <p class="card-desc">CIGAR &amp; regional GC% 6-class feature profiling with single-pass contig segmentation (interactive 120-bp locus or imported <code>Phase3/p31.sh</code> outputs)</p>
               </div>
               <div class="viewer-controls">
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-contigclust-reset" hidden>Reset to Interactive Demo</button>
+                <label class="btn btn-secondary btn-sm file-btn" for="p3-file-input" title="Upload p3_contigclust_summary.json, contigclust_index.json, or contigclust_contigs.tsv">
+                  <span>Import Phase 3 File</span>
+                  <input type="file" id="p3-file-input" class="sr-only" accept=".json,.tsv" />
+                </label>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-contigclust-reset" hidden>Reset to Demo</button>
                 <span class="pill pill-interactive" id="contigclust-source-pill">Live Segmenter</span>
               </div>
             </div>
@@ -661,25 +750,27 @@
                 <input type="range" id="cc-indel" min="5" max="30" step="1" value="15" />
               </div>
               <div class="control-group">
-                <label for="cc-class-filter">Class Filter</label>
+                <label for="cc-class-filter">Feature Class Filter</label>
                 <select id="cc-class-filter">
-                  <option value="ALL" selected>All Classes</option>
+                  <option value="ALL" selected>All 6 Classes</option>
                   <option value="CONSERVED_MATCH">CONSERVED_MATCH</option>
                   <option value="HIGH_GC_CONSERVED">HIGH_GC_CONSERVED</option>
                   <option value="VARIANT_MISMATCH_RICH">VARIANT_MISMATCH_RICH</option>
                   <option value="INDEL_ENRICHED">INDEL_ENRICHED</option>
                   <option value="LOW_QUALITY_COMPLEX">LOW_QUALITY_COMPLEX</option>
+                  <option value="MIXED_FEATURE">MIXED_FEATURE</option>
                 </select>
               </div>
             </div>
 
-            <div class="contig-track-card">
+            <div class="contig-track-card" id="sec-p3-track">
               <div class="contig-legend" aria-label="Contig feature classes">
                 <span class="class-badge cc-conserved">CONSERVED_MATCH</span>
                 <span class="class-badge cc-highgc">HIGH_GC_CONSERVED</span>
                 <span class="class-badge cc-variant">VARIANT_MISMATCH_RICH</span>
                 <span class="class-badge cc-indel">INDEL_ENRICHED</span>
                 <span class="class-badge cc-lowqual">LOW_QUALITY_COMPLEX</span>
+                <span class="class-badge cc-mixed">MIXED_FEATURE</span>
               </div>
               <div class="contig-track-wrap" id="contig-track-wrap">
                 <div class="contig-track" id="contig-track" role="list" aria-label="Segmented genomic contigs track"></div>
@@ -689,7 +780,7 @@
               <div class="contig-detail" id="contig-detail">Hover or select any segment on the track to inspect consensus bases, depth, CIGAR ratios, and GC%.</div>
             </div>
 
-            <div class="table-wrap">
+            <div class="table-wrap" id="sec-p3-table">
               <table>
                 <thead>
                   <tr>
@@ -711,29 +802,29 @@
           </section>
         </section>
 
-        <!-- TAB 5: RESEARCH GAP & ROADMAP -->
+        <!-- TAB 7: RESEARCH GAP & ROADMAP -->
         <section id="tab-architecture" class="panel" role="tabpanel" aria-labelledby="tab-btn-architecture">
           <section class="card research-banner" id="sec-motivation">
             <div class="research-banner-grid">
               <div>
                 <span class="eyebrow">Final Year Group Research Project</span>
-                <h2>From Literature Gap to Validated Prototype &amp; Publication</h2>
+                <h2>From Literature Gap to Validated 3-Phase Prototype &amp; Publication</h2>
                 <p>
-                  Existing distributed NGS coverage systems face a clear systems trade-off: static coordinate partitioning creates severe stragglers on high-depth hotspots (e.g., mitochondrial DNA and CNV regions), while naive fine-grained splitting explodes process-spawn and BGZF decompression overhead. <strong>GenoBalance</strong> is our group's experimental prototype proving that lightweight sampling, contiguous prefix-sum partitioning, and heterogeneity-aware scheduling eliminate reducer bottlenecks while preserving 100% base-level exactness—establishing the empirical foundation for our target research publication.
+                  Existing distributed NGS coverage systems face a clear systems trade-off: static coordinate partitioning creates severe stragglers on high-depth hotspots (e.g., mitochondrial DNA and CNV regions), while naive fine-grained splitting explodes process-spawn and BGZF decompression overhead. <strong>GenoBalance</strong> is our group's 3-phase prototype proving that lightweight sampling, contiguous prefix-sum partitioning, heterogeneity-aware scheduling, and downstream bitmask/contig analytics eliminate reducer bottlenecks while preserving 100% base-level exactness—forming the empirical foundation for our target research publication.
                 </p>
               </div>
               <div class="milestone-list">
                 <div class="milestone done">
                   <span class="m-badge">Validated</span>
-                  <div><strong>Phase 1 Prototype &amp; GCP Validation</strong><span>1.1118x speedup, -20.7% reduce slot time, 100% samtools concordance on 15.1 GB NA12878 &amp; Snappy Parquet repo</span></div>
+                  <div><strong>Phase 1 · Adaptive Base Profiler</strong><span>1.1118x speedup, -20.7% reduce slot time, 100% samtools concordance on 15.1 GB NA12878 &amp; Snappy Parquet repo</span></div>
                 </div>
                 <div class="milestone done">
                   <span class="m-badge">Implemented</span>
-                  <div><strong>Phase 2 (SeqClust) &amp; Phase 3 (ContigClust)</strong><span>Cross-sample bitmask interval clustering &amp; CIGAR/GC feature contig segmentation built on Phase 1 Parquet outputs</span></div>
+                  <div><strong>Phase 2 · SeqClust Bitmask Clustering</strong><span>Cross-sample integer bitmask intersections, contiguous/overlap merging, and augmented interval-tree indexing</span></div>
                 </div>
-                <div class="milestone next">
-                  <span class="m-badge">Next</span>
-                  <div><strong>Multi-Node Scaling Benchmarks &amp; Manuscript Submission</strong><span>Execute heterogeneous multi-node YARN scaling studies across Phases 1–3 and finalize manuscript</span></div>
+                <div class="milestone done">
+                  <span class="m-badge">Implemented</span>
+                  <div><strong>Phase 3 · ContigClust Feature Segmentation</strong><span>CIGAR &amp; GC% 6-class profiling, single-pass contig segmentation, and multilevel block indexing</span></div>
                 </div>
               </div>
             </div>
@@ -746,18 +837,18 @@
                   <h2>End-to-End Prototype Pipeline (Phases 1–3)</h2>
                   <p class="card-desc">Modular C, Java, Python, and Bash workflow executed on Hadoop 3.3.6</p>
                 </div>
-                <span class="pill pill-verified">Phases 1–3 Ready</span>
+                <span class="pill pill-verified">3 Phases Ready</span>
               </div>
               <ol class="pipeline-list">
                 <li><span class="step-num">0</span><div><strong>Parallel Data Ingestion (<code>dl.sh</code>):</strong> Streams 15.1 GB NA12878 BAM + 8.4 MB <code>.bai</code> from 1000 Genomes AWS S3 via 16-connection <code>aria2c</code> into HDFS <code>/genomic_input/</code>.</div></li>
-                <li><span class="step-num">1.1</span><div><strong>Index Probe &amp; Sampling (<code>p11.sh</code>):</strong> Runs <code>idxstats</code> + 2% filtered <code>samp.bam</code> and extracts normalized per-chromosome workload features.</div></li>
-                <li><span class="step-num">1.2</span><div><strong>ML Workload Modeling (<code>p12.sh</code>):</strong> Trains a 100-tree Random Forest cost regressor (5-fold CV) generating <code>cost_pred.tsv</code>.</div></li>
-                <li><span class="step-num">1.3</span><div><strong>Chromosome LPT Partitioner (<code>p13.sh</code>):</strong> Packs 171.5M reads across 6 mappers, lowering imbalance from <code>459.1%</code> to <code>1.2%</code>.</div></li>
-                <li><span class="step-num">1.4</span><div><strong>HLPT Node Scheduler (<code>p14.sh</code>):</strong> Profiles cluster node vCPU/RAM and builds a capacity-weighted execution schedule.</div></li>
-                <li><span class="step-num">1.5</span><div><strong>Distributed Base Profiler MR (<code>p15s/p15a</code>):</strong> Compiled C Mapper + open-addressed Combiner + custom Java <code>BucketPartitioner</code> + Python Reducer on YARN (<code>1.1118x</code> speedup).</div></li>
-                <li><span class="step-num">1.6</span><div><strong>Verification &amp; Columnar Repo (<code>p16.sh</code>):</strong> Streaming SHA-256 + <code>samtools mpileup</code> 100% concordance + <code>41.93 MB</code> Snappy Parquet archive.</div></li>
-                <li><span class="step-num">2</span><div><strong>SeqClust Cross-Sample Clustering:</strong> Consumes Phase 1 profiles using integer bitmask intersections and bottom-up interval merging to discover shared cross-sample motifs.</div></li>
-                <li><span class="step-num">3</span><div><strong>ContigClust Feature Segmentation:</strong> Classifies per-base CIGAR/GC profiles and performs single-pass segmentation into functional genomic contigs.</div></li>
+                <li><span class="step-num">1.1</span><div><strong>Index Probe &amp; Sampling (<code>Phase1/p11.sh</code>):</strong> Runs <code>idxstats</code> + 2% filtered <code>samp.bam</code> and extracts normalized per-chromosome workload features.</div></li>
+                <li><span class="step-num">1.2</span><div><strong>ML Workload Modeling (<code>Phase1/p12.sh</code>):</strong> Trains a 100-tree Random Forest cost regressor (5-fold CV) generating <code>cost_pred.tsv</code>.</div></li>
+                <li><span class="step-num">1.3</span><div><strong>Chromosome LPT Partitioner (<code>Phase1/p13.sh</code>):</strong> Packs 171.5M reads across 6 mappers, lowering imbalance from <code>459.1%</code> to <code>1.2%</code>.</div></li>
+                <li><span class="step-num">1.4</span><div><strong>HLPT Node Scheduler (<code>Phase1/p14.sh</code>):</strong> Profiles cluster node vCPU/RAM and builds a capacity-weighted execution schedule.</div></li>
+                <li><span class="step-num">1.5</span><div><strong>Distributed Base Profiler MR (<code>Phase1/p15s.sh</code> / <code>p15a.sh</code>):</strong> Compiled C Mapper + open-addressed Combiner + custom Java <code>BucketPartitioner</code> + Python Reducer on YARN (<code>1.1118x</code> speedup).</div></li>
+                <li><span class="step-num">1.6</span><div><strong>Verification &amp; Columnar Repo (<code>Phase1/p16.sh</code>):</strong> Streaming SHA-256 + <code>samtools mpileup</code> 100% concordance + <code>41.93 MB</code> Snappy Parquet archive.</div></li>
+                <li><span class="step-num">2</span><div><strong>SeqClust Cross-Sample Clustering (<code>Phase2/p21.sh</code>):</strong> Consumes Phase 1 profiles using integer bitmask intersections and bottom-up interval merging to discover shared cross-sample motifs.</div></li>
+                <li><span class="step-num">3</span><div><strong>ContigClust Feature Segmentation (<code>Phase3/p31.sh</code>):</strong> Classifies per-base CIGAR/GC profiles into 6 classes and performs single-pass segmentation into functional genomic contigs.</div></li>
               </ol>
             </section>
 
@@ -797,13 +888,13 @@
                     <tr>
                       <td><strong>Heterogeneous YARN Scheduling &amp; Storage</strong></td>
                       <td>Homogeneous schedulers ignore unequal node speeds, and raw text TSV outputs inflate HDFS storage for downstream phases.</td>
-                      <td>Integrates capacity-weighted HLPT planning and chunked Snappy Parquet storage (7.06x compression) ready for Phases 2 &amp; 3.</td>
+                      <td>Integrates capacity-weighted HLPT planning and chunked Snappy Parquet storage (7.06x compression) feeding dedicated Phase 2 &amp; Phase 3 engines.</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
               <div class="callout">
-                <strong>From Implemented Phases 1–3 Toward Publication:</strong> Phase 2 (<code>SeqClust</code> cross-sample bitmask clustering) and Phase 3 (<code>ContigClust</code> feature segmentation) are implemented atop <code>base_profiler_exact.parquet</code> and interactively explorable in the Live Lab, preparing for multi-node heterogeneous scaling benchmarks and manuscript submission.
+                <strong>Complete 3-Phase Prototype:</strong> Explore Phase 1 adaptive partitioning in the <strong>Partitioning Sandbox</strong>, cross-sample bitmask clustering in <strong>Phase 2 · SeqClust</strong>, and 6-class genomic segmentation in <strong>Phase 3 · ContigClust</strong> directly from the sidebar.
               </div>
             </section>
           </div>
@@ -823,44 +914,50 @@
   </div>
 
   <nav class="mobile-bottom-nav" aria-label="Quick page navigation">
-    <button type="button" class="mnav-btn active" data-tab="cluster" aria-label="Cluster and MapReduce">
+    <button type="button" class="mnav-btn active" data-tab="cluster" aria-current="page" aria-label="Phase 1 Cluster and MapReduce">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="2" y="3" width="20" height="7" rx="2" />
         <rect x="2" y="14" width="20" height="7" rx="2" />
       </svg>
       <span>Cluster</span>
     </button>
-    <button type="button" class="mnav-btn" data-tab="partitioning" aria-label="Sampling and Partitioning">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <line x1="18" y1="20" x2="18" y2="10" />
-        <line x1="12" y1="20" x2="12" y2="4" />
-        <line x1="6" y1="20" x2="6" y2="14" />
-      </svg>
-      <span>Sampling</span>
-    </button>
-    <button type="button" class="mnav-btn" data-tab="baseprofiler" aria-label="Base Profiler and Storage">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <ellipse cx="12" cy="5" rx="9" ry="3" />
-        <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
-        <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-      </svg>
-      <span>Profiler</span>
-    </button>
-    <button type="button" class="mnav-btn" data-tab="lab" aria-label="Live Lab and Phase 2 to 3">
+    <button type="button" class="mnav-btn" data-tab="sandbox" aria-label="Phase 1 Partitioning Sandbox">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M9 3h6" />
         <path d="M10 3v6.5L4.5 19a1.8 1.8 0 0 0 1.56 2.7h11.88a1.8 1.8 0 0 0 1.56-2.7L14 9.5V3" />
         <path d="M7.5 15h9" />
       </svg>
-      <span>Live Lab</span>
+      <span>Sandbox</span>
     </button>
-    <button type="button" class="mnav-btn" data-tab="architecture" aria-label="Research Gap and Roadmap">
+    <button type="button" class="mnav-btn" data-tab="phase2" aria-label="Phase 2 SeqClust">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <polygon points="12 2 2 7 12 12 22 7 12 2" />
-        <polyline points="2 17 12 22 22 17" />
-        <polyline points="2 12 12 17 22 12" />
+        <circle cx="6" cy="6" r="3" />
+        <circle cx="18" cy="6" r="3" />
+        <circle cx="6" cy="18" r="3" />
+        <circle cx="18" cy="18" r="3" />
+        <line x1="9" y1="6" x2="15" y2="6" />
+        <line x1="6" y1="9" x2="6" y2="15" />
+        <line x1="18" y1="9" x2="18" y2="15" />
       </svg>
-      <span>Roadmap</span>
+      <span>Phase 2</span>
+    </button>
+    <button type="button" class="mnav-btn" data-tab="phase3" aria-label="Phase 3 ContigClust">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="4" rx="1" />
+        <rect x="3" y="10" width="11" height="4" rx="1" />
+        <rect x="16" y="10" width="5" height="4" rx="1" />
+        <rect x="3" y="16" width="8" height="4" rx="1" />
+        <rect x="13" y="16" width="8" height="4" rx="1" />
+      </svg>
+      <span>Phase 3</span>
+    </button>
+    <button type="button" class="mnav-btn" id="mnav-more" aria-label="All workspace pages and tools">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="4" y1="7" x2="20" y2="7" />
+        <line x1="4" y1="12" x2="20" y2="12" />
+        <line x1="4" y1="17" x2="20" y2="17" />
+      </svg>
+      <span>More</span>
     </button>
   </nav>
 
