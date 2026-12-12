@@ -25,11 +25,12 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Python cache
+# Python cache & coverage
 __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+.coverage
 .venv/
 venv/
 
@@ -41,5 +42,10 @@ bin/
 repo/
 records/
 p1out/
+p2out/
+p3out/
+.vercel/
 Phase1/mr/p1_map
+Phase1/mr/p1_map.exe
 Phase1/mr/jbuild/
+*.o

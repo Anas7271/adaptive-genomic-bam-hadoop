@@ -1,0 +1,50 @@
+name: GenoBalance CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build, Lint & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest numpy pandas scikit-learn pyarrow
+
+      - name: Compile Phase 1 C mapper with strict warnings
+        run: |
+          gcc -O2 -Wall -Wextra -Werror -o Phase1/mr/p1_map Phase1/mr/p1_map.c -lm
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check assets/app.js
+
+      - name: Validate JSON assets and Vercel configuration
+        run: |
+          python -c "import json, pathlib; [json.loads(pathlib.Path(p).read_text(encoding='utf-8')) for p in ('data/phase1_verified.json', 'vercel.json')]; print('JSON validation passed')"
+
+      - name: Run pytest suite
+        run: |
+          python -m pytest -p no:anyio tests/ -v

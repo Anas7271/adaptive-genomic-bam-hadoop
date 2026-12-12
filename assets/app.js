@@ -939,11 +939,13 @@ function updateJpCalc() {
   document.getElementById("val-sq").textContent = sq;
   document.getElementById("val-mq").textContent = mq;
 
-  const jp = Math.pow(10, -sq / 10) * Math.pow(10, -mq / 10);
-  const qSum = sq + mq;
-  const bin = qSum <= 10 ? 0 : qSum <= 20 ? 1 : qSum <= 30 ? 2 : 3;
+  const ps = Math.pow(10, -sq / 10);
+  const pm = Math.pow(10, -mq / 10);
+  const pJoint = (sq === 0 || mq === 0) ? 1 : (1 - (1 - ps) * (1 - pm));
+  const qJoint = pJoint >= 1 ? 0 : (pJoint <= 0 ? 99 : -10 * Math.log10(pJoint));
+  const bin = qJoint <= 10 ? 0 : qJoint <= 20 ? 1 : qJoint <= 30 ? 2 : 3;
   document.getElementById("jp-out").innerHTML = `
-    JP = <code>${jp.toExponential(2)}</code> · Integrated Phred Q = <code>${qSum}</code> → Discrete Bin: <strong class="impact-teal">qual${bin}</strong>
+    P(error) = <code>${pJoint.toExponential(2)}</code> · Joint Phred Q = <code>${qJoint.toFixed(1)}</code> → Discrete Bin: <strong class="impact-teal">qual${bin}</strong>
   `;
 }
 
