@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================================
 #  p13.sh — Stage 1.3 Runner: Adaptive Chromosome Partitioner
-#  Logic  : s3_partitioner.py
+#  Logic  : src/s3_partitioner.py
 # ============================================================
 set -e
 PHASE1_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,8 +17,8 @@ mkdir -p "$LOC"
 echo "[1/3] Pulling cost_pred.tsv from HDFS..."
 hdfs dfs -get -f "$HDFS_P1/cost_pred.tsv" "$LOC/cost_pred.tsv"
 
-echo "[2/3] Running Greedy LPT Partitioner (s3_partitioner.py)..."
-python3 "$PHASE1_DIR/s3_partitioner.py" "$LOC" "$N_MAPPERS"
+echo "[2/3] Running Greedy LPT Partitioner (src/s3_partitioner.py)..."
+python3 "$PHASE1_DIR/src/s3_partitioner.py" "$LOC" "$N_MAPPERS"
 
 echo "[3/3] Uploading partition plan & balance metrics to HDFS..."
 hdfs dfs -put -f "$LOC/partition.tsv" "$HDFS_P1/partition.tsv"

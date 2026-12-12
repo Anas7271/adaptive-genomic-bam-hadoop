@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================================
 #  p12.sh — Stage 1.2 Runner: Random Forest Cost Regressor
-#  Logic  : s2_rf_cost.py
+#  Logic  : src/s2_rf_cost.py
 # ============================================================
 set -e
 PHASE1_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,8 +19,8 @@ hdfs dfs -get -f "$HDFS_P1/base_profile.tsv" "$LOC/base_profile.tsv"
 
 python3 -c "import sklearn" 2>/dev/null || pip install scikit-learn --quiet
 
-echo "[2/3] Training Random Forest & predicting costs (s2_rf_cost.py)..."
-python3 "$PHASE1_DIR/s2_rf_cost.py" "$LOC"
+echo "[2/3] Training Random Forest & predicting costs (src/s2_rf_cost.py)..."
+python3 "$PHASE1_DIR/src/s2_rf_cost.py" "$LOC"
 
 echo "[3/3] Uploading Stage 1.2 outputs to HDFS..."
 hdfs dfs -put -f "$LOC/cost_pred.tsv"   "$HDFS_P1/cost_pred.tsv"

@@ -48,20 +48,21 @@ RAW BAM + BAI (HDFS /genomic_input/)
 ├── dl.sh                     # Parallel aria2c downloader (1000 Genomes AWS S3 BAM/BAI -> HDFS)
 ├── README.md
 └── Phase1/
-    ├── p11.sh                      # Stage 1.1 runner -> calls s1_sampler.py
-    ├── s1_sampler.py               # Stage 1.1: idxstats + 2% -F 0x400 -q 20 sampling + Min-Max features
-    ├── p12.sh                      # Stage 1.2 runner -> calls s2_rf_cost.py
-    ├── s2_rf_cost.py               # Stage 1.2: Random Forest cost regressor (100 trees, depth=4, 5-fold CV)
-    ├── p13.sh                      # Stage 1.3 runner -> calls s3_partitioner.py
-    ├── s3_partitioner.py           # Stage 1.3: Greedy LPT chromosome partitioner + balance metrics
-    ├── p14.sh                      # Stage 1.4 runner -> calls s4_hlpt_scheduler.py
-    ├── s4_hlpt_scheduler.py        # Stage 1.4: HLPT heterogeneous node scheduler
+    ├── p11.sh                      # Stage 1.1 runner -> calls src/s1_sampler.py
+    ├── p12.sh                      # Stage 1.2 runner -> calls src/s2_rf_cost.py
+    ├── p13.sh                      # Stage 1.3 runner -> calls src/s3_partitioner.py
+    ├── p14.sh                      # Stage 1.4 runner -> calls src/s4_hlpt_scheduler.py
     ├── p15a.sh                     # Stage 1.5A runner -> calls mr/mr_common.sh (Adaptive + HLPT)
     ├── p15s.sh                     # Stage 1.5S runner -> calls mr/mr_common.sh (Static Samaddar Alg 2)
-    ├── p16.sh                      # Stage 1.6 runner -> calls s6_verify.py & s6_parquet.py
-    ├── s6_verify.py                # Stage 1.6: Streaming O(1)-RAM 3-way match, Alg 3 invariants, Fig 7 windows
-    ├── s6_parquet.py               # Stage 1.6: Chunked Snappy Columnar Parquet repository builder
+    ├── p16.sh                      # Stage 1.6 runner -> calls src/s6_verify.py & src/s6_parquet.py
     ├── compare_notes.txt           # Evaluation metrics & viva reference notes
+    ├── src/                        # Modular Python stage logic (Stages 1.1–1.4 & 1.6)
+    │   ├── s1_sampler.py           # Stage 1.1: idxstats + 2% -F 0x400 -q 20 sampling + Min-Max features
+    │   ├── s2_rf_cost.py           # Stage 1.2: Random Forest cost regressor (100 trees, depth=4, 5-fold CV)
+    │   ├── s3_partitioner.py       # Stage 1.3: Greedy LPT chromosome partitioner + balance metrics
+    │   ├── s4_hlpt_scheduler.py    # Stage 1.4: HLPT heterogeneous node scheduler
+    │   ├── s6_verify.py            # Stage 1.6: Streaming O(1)-RAM 3-way match, Alg 3 invariants, Fig 7 windows
+    │   └── s6_parquet.py           # Stage 1.6: Chunked Snappy Columnar Parquet repository builder
     └── mr/                         # Shared Stage 1.5 Hadoop MapReduce modules
         ├── BucketPartitioner.java  # Samaddar Alg 2 custom Hadoop Partitioner (samaddar.BucketPartitioner)
         ├── build_mr.sh             # Incremental javac -> p1_part.jar & gcc -O3 -> p1_map builder

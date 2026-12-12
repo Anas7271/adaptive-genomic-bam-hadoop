@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================================
 #  p14.sh — Stage 1.4 Runner: Hardware Discovery & HLPT
-#  Logic  : s4_hlpt_scheduler.py
+#  Logic  : src/s4_hlpt_scheduler.py
 # ============================================================
 set -e
 PHASE1_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,8 +30,8 @@ for host in hadoop-master hadoop-slave1 hadoop-slave2; do
 done
 cat "$NODE_INFO"
 
-echo "[3/4] Running HLPT Scheduler (s4_hlpt_scheduler.py)..."
-python3 "$PHASE1_DIR/s4_hlpt_scheduler.py" "$LOC"
+echo "[3/4] Running HLPT Scheduler (src/s4_hlpt_scheduler.py)..."
+python3 "$PHASE1_DIR/src/s4_hlpt_scheduler.py" "$LOC"
 
 echo "[4/4] Uploading schedule & results to HDFS..."
 hdfs dfs -put -f "$LOC/schedule.tsv" "$HDFS_P1/schedule.tsv"

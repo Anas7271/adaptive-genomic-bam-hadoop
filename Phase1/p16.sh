@@ -2,7 +2,7 @@
 # ============================================================
 #  p16.sh  —  Phase 1.6 : Output Matching, Samtools Ground-Truth
 #             Verification, & Phase 1 Reusable Repository
-#  Logic    : Phase1/s6_verify.py, Phase1/s6_parquet.py
+#  Logic    : Phase1/src/s6_verify.py, Phase1/src/s6_parquet.py
 #  Input    : /genomic_output/phase1/{mr_static, mr_adaptive, mr_meta}
 #  Output   : /genomic_output/phase1/repo/      (Parquet Snappy + TSV.GZ)
 #             /genomic_output/phase1/records/   (Match + A/B Report JSON/TXT)
@@ -74,7 +74,7 @@ echo "  Ground truth positions: $GT_LINES"
 # ── Step 3: Streaming O(1)-RAM Verification & Analytics ──────
 echo ""
 echo "[3/5] Running streaming Output Match & Samaddar Alg 3 checks (low RAM)..."
-python3 "$PHASE1_DIR/s6_verify.py" --loc "$LOC" --meta "$META" --ver "$VER" --rec "$REC"
+python3 "$PHASE1_DIR/src/s6_verify.py" --loc "$LOC" --meta "$META" --ver "$VER" --rec "$REC"
 
 # ── Step 4: Build Reusable Phase 1 Repository (Parquet + GZ) ─
 echo ""
@@ -84,7 +84,7 @@ echo "[4/5] Packaging Reusable BaseProfiler Repository (Parquet Snappy + TSV.GZ)
   cat "$VER/adaptive_all.tsv"
 } | gzip -c > "$REPO/base_profiler_exact.tsv.gz"
 
-python3 "$PHASE1_DIR/s6_parquet.py" --ver "$VER" --repo "$REPO" --rec "$REC"
+python3 "$PHASE1_DIR/src/s6_parquet.py" --ver "$VER" --repo "$REPO" --rec "$REC"
 
 cp "$REC/window_analytics_10kb.tsv" "$REPO/window_analytics_10kb.tsv"
 echo "  Repository files:"

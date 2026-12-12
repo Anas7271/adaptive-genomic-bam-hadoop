@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================================
 #  p11.sh — Stage 1.1 Runner: Adaptive BAM Sampling
-#  Logic  : s1_sampler.py (feature extraction & Min-Max norm)
+#  Logic  : src/s1_sampler.py (feature extraction & Min-Max norm)
 # ============================================================
 set -e
 PHASE1_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,8 +30,8 @@ echo "[2/4] Sampling 2% reads [-F 0x400 -q 20 -s 42.02]..."
 samtools view -F 0x400 -q 20 -s 42.02 -b "$BAM" -o "$LOC/samp.bam"
 samtools index "$LOC/samp.bam"
 
-echo "[3/4] Extracting & normalizing features (s1_sampler.py)..."
-python3 "$PHASE1_DIR/s1_sampler.py" "$LOC"
+echo "[3/4] Extracting & normalizing features (src/s1_sampler.py)..."
+python3 "$PHASE1_DIR/src/s1_sampler.py" "$LOC"
 
 echo "[4/4] Uploading Stage 1.1 outputs to HDFS..."
 hdfs dfs -mkdir -p "$HDFS_OUT"
