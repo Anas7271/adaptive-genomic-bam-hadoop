@@ -23,10 +23,16 @@
             <rect x="18.5" y="23.8" width="10.5" height="3.2" rx="1.6" fill="#94A3B8" />
           </svg>
         </div>
-        <div>
+        <div class="brand-text">
           <div class="brand-name">GenoBalance</div>
           <div class="brand-tag">FYP Research Prototype</div>
         </div>
+        <button type="button" class="sidebar-close" id="sidebar-close" aria-label="Close navigation menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
       </div>
 
       <div class="nav-group-label">Workspace Pages</div>
@@ -572,6 +578,40 @@
       </footer>
     </div>
   </div>
+
+  <nav class="mobile-bottom-nav" aria-label="Quick page navigation">
+    <button type="button" class="mnav-btn active" data-tab="cluster" aria-label="Cluster and MapReduce">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="3" width="20" height="7" rx="2" />
+        <rect x="2" y="14" width="20" height="7" rx="2" />
+      </svg>
+      <span>Cluster</span>
+    </button>
+    <button type="button" class="mnav-btn" data-tab="partitioning" aria-label="Sampling and Partitioning">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="18" y1="20" x2="18" y2="10" />
+        <line x1="12" y1="20" x2="12" y2="4" />
+        <line x1="6" y1="20" x2="6" y2="14" />
+      </svg>
+      <span>Sampling</span>
+    </button>
+    <button type="button" class="mnav-btn" data-tab="baseprofiler" aria-label="Base Profiler and Storage">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <ellipse cx="12" cy="5" rx="9" ry="3" />
+        <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+        <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+      </svg>
+      <span>Profiler</span>
+    </button>
+    <button type="button" class="mnav-btn" data-tab="architecture" aria-label="Research Gap and Roadmap">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="12 2 2 7 12 12 22 7 12 2" />
+        <polyline points="2 17 12 22 22 17" />
+        <polyline points="2 12 12 17 22 12" />
+      </svg>
+      <span>Roadmap</span>
+    </button>
+  </nav>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 

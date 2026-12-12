@@ -352,21 +352,25 @@ function renderStage15Chart(progress = 1, hoverIdx = -1) {
 
   const c = DATA.stage15Experiments.contiguousFinalRun;
   const f = DATA.stage15Experiments.fragmentedInitialRun;
+  const compact = W < 430;
   const groups = [
-    { name: "Contiguous Makespan", lines: ["Contiguous", "Makespan"], stat: c.staticWallClockSec, adap: c.adaptiveWallClockSec },
-    { name: "Maps Slot Time", lines: ["Maps", "Slot Time"], stat: +(c.staticMapMs / 1000).toFixed(1), adap: +(c.adaptiveMapMs / 1000).toFixed(1) },
-    { name: "Reduces Slot Time", lines: ["Reduces", "Slot Time"], stat: +(c.staticReduceMs / 1000).toFixed(1), adap: +(c.adaptiveReduceMs / 1000).toFixed(1) },
-    { name: "Fragmented Makespan", lines: ["Fragmented", "Makespan"], stat: f.staticWallClockSec, adap: f.adaptiveWallClockSec }
+    { name: "Contiguous Makespan", lines: compact ? ["Contig.", "Total"] : ["Contiguous", "Makespan"], stat: c.staticWallClockSec, adap: c.adaptiveWallClockSec },
+    { name: "Maps Slot Time", lines: compact ? ["Maps", "Slot"] : ["Maps", "Slot Time"], stat: +(c.staticMapMs / 1000).toFixed(1), adap: +(c.adaptiveMapMs / 1000).toFixed(1) },
+    { name: "Reduces Slot Time", lines: compact ? ["Reduces", "Slot"] : ["Reduces", "Slot Time"], stat: +(c.staticReduceMs / 1000).toFixed(1), adap: +(c.adaptiveReduceMs / 1000).toFixed(1) },
+    { name: "Fragmented Makespan", lines: compact ? ["Fragm.", "Test"] : ["Fragmented", "Makespan"], stat: f.staticWallClockSec, adap: f.adaptiveWallClockSec }
   ];
 
   const maxV = Math.max(1, ...groups.flatMap((g) => [g.stat, g.adap])) * 1.18;
-  const padL = 46, padR = 16, padT = 36, padB = 46;
+  const padL = compact ? 38 : 46;
+  const padR = compact ? 10 : 16;
+  const padT = 36;
+  const padB = 42;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
   ctx.strokeStyle = "#e2e8f0";
   ctx.lineWidth = 1;
-  ctx.font = "11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.font = `${compact ? 10 : 11}px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
   for (let i = 0; i <= 4; i++) {
     const y = Math.round(padT + (plotH * i) / 4) + 0.5;
     ctx.beginPath();
@@ -376,12 +380,12 @@ function renderStage15Chart(progress = 1, hoverIdx = -1) {
 
     ctx.fillStyle = "#64748b";
     ctx.textAlign = "right";
-    ctx.fillText(`${Math.round(maxV * (1 - i / 4))}s`, padL - 8, y + 4);
+    ctx.fillText(`${Math.round(maxV * (1 - i / 4))}s`, padL - 6, y + 4);
   }
 
   const gW = plotW / groups.length;
-  const barW = Math.min(38, Math.max(18, gW * 0.27));
-  const gap = 8;
+  const barW = Math.min(38, Math.max(13, gW * (compact ? 0.28 : 0.27)));
+  const gap = compact ? 6 : 8;
   mrBarRects = [];
 
   groups.forEach((g, idx) => {
@@ -390,7 +394,7 @@ function renderStage15Chart(progress = 1, hoverIdx = -1) {
 
     if (idx === hoverIdx) {
       ctx.fillStyle = "rgba(15, 118, 110, 0.06)";
-      ctx.fillRect(gx + 6, padT, gW - 12, plotH);
+      ctx.fillRect(gx + 4, padT, gW - 8, plotH);
     }
 
     const hS = (g.stat / maxV) * plotH * progress;
@@ -406,40 +410,46 @@ function renderStage15Chart(progress = 1, hoverIdx = -1) {
 
     if (progress > 0.85) {
       ctx.textAlign = "center";
-      ctx.font = "600 10.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      ctx.font = `600 ${compact ? 9 : 10.5}px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
+      const fmtVal = (v) => compact ? `${Math.round(v)}s` : `${Number(v).toFixed(1)}s`;
       ctx.fillStyle = "#475569";
-      ctx.fillText(`${Number(g.stat).toFixed(1)}s`, xS + barW / 2, padT + plotH - hS - 5);
+      ctx.fillText(fmtVal(g.stat), xS + barW / 2, padT + plotH - hS - 5);
       ctx.fillStyle = idx === 3 ? "#b45309" : "#0f766e";
-      ctx.fillText(`${Number(g.adap).toFixed(1)}s`, xA + barW / 2, padT + plotH - hA - 5);
+      ctx.fillText(fmtVal(g.adap), xA + barW / 2, padT + plotH - hA - 5);
     }
 
     ctx.textAlign = "center";
-    ctx.font = "500 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.font = `500 ${compact ? 10 : 11}px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
     ctx.fillStyle = idx === hoverIdx ? "#0f172a" : "#334155";
     g.lines.forEach((line, li) => {
-      ctx.fillText(line, cx, padT + plotH + 16 + li * 14);
+      ctx.fillText(line, cx, padT + plotH + 15 + li * 13);
     });
 
-    mrBarRects.push({ idx, x1: gx + 4, x2: gx + gW - 4, cx, group: g });
+    mrBarRects.push({ idx, x1: gx + 2, x2: gx + gW - 2, cx, group: g });
   });
 
-  // Legend
+  // Responsive Legend
   ctx.textAlign = "left";
-  ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-  ctx.fillStyle = "#94a3b8";
-  ctx.fillRect(padL, 10, 11, 11);
-  ctx.fillStyle = "#334155";
-  ctx.fillText("Static Baseline", padL + 16, 19);
-
-  ctx.fillStyle = "#0f766e";
-  ctx.fillRect(padL + 116, 10, 11, 11);
-  ctx.fillStyle = "#334155";
-  ctx.fillText("Adaptive + HLPT", padL + 132, 19);
-
-  ctx.fillStyle = "#d97706";
-  ctx.fillRect(padL + 244, 10, 11, 11);
-  ctx.fillStyle = "#334155";
-  ctx.fillText("Fragmented Test", padL + 260, 19);
+  ctx.font = `600 ${compact ? 10 : 11}px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
+  const legItems = compact
+    ? [
+        { color: "#94a3b8", text: "Static" },
+        { color: "#0f766e", text: "Adaptive" },
+        { color: "#d97706", text: "Fragm." }
+      ]
+    : [
+        { color: "#94a3b8", text: "Static Baseline" },
+        { color: "#0f766e", text: "Adaptive + HLPT" },
+        { color: "#d97706", text: "Fragmented Test" }
+      ];
+  let lx = padL;
+  legItems.forEach((item) => {
+    ctx.fillStyle = item.color;
+    ctx.fillRect(lx, 10, 10, 10);
+    ctx.fillStyle = "#334155";
+    ctx.fillText(item.text, lx + 14, 19);
+    lx += ctx.measureText(item.text).width + (compact ? 26 : 36);
+  });
 }
 
 function renderStage13Buckets() {
@@ -558,13 +568,14 @@ function renderWindowChart(hoverIndex = -1) {
 
   if (!loadedTsvRows || loadedTsvRows.length === 0) {
     winChartMeta = null;
+    const compact = W < 440;
     ctx.textAlign = "center";
     ctx.fillStyle = "#334155";
-    ctx.font = "600 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-    ctx.fillText("Upload window_analytics_10kb.tsv or click 'Preview Benchmark Profile' above", W / 2, H / 2 - 8);
+    ctx.font = `600 ${compact ? 11.5 : 13}px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
+    ctx.fillText(compact ? "Tap 'Preview Benchmark Profile' above" : "Upload window_analytics_10kb.tsv or click 'Preview Benchmark Profile' above", W / 2, H / 2 - 8);
     ctx.fillStyle = "#64748b";
-    ctx.font = "12px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-    ctx.fillText("Interactive dual-axis viewer for per-10kb mean read depth and GC% across chr1, chr20, chr22, and MT", W / 2, H / 2 + 14);
+    ctx.font = `${compact ? 10.5 : 12}px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
+    ctx.fillText(compact ? "or load window_analytics_10kb.tsv from sidebar" : "Interactive dual-axis viewer for per-10kb mean read depth and GC% across chr1, chr20, chr22, and MT", W / 2, H / 2 + 12);
     return;
   }
 
@@ -575,7 +586,11 @@ function renderWindowChart(hoverIndex = -1) {
     return;
   }
 
-  const padL = 58, padR = 52, padT = 32, padB = 34;
+  const compact = W < 440;
+  const padL = compact ? 44 : 58;
+  const padR = compact ? 38 : 52;
+  const padT = 32;
+  const padB = 30;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
@@ -662,11 +677,12 @@ function renderWindowChart(hoverIndex = -1) {
   }
 
   ctx.textAlign = "left";
-  ctx.font = "600 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.font = `600 ${compact ? 10 : 11}px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
   ctx.fillStyle = "#0f766e";
-  ctx.fillText(`Mean Depth (max ${maxD.toFixed(1)}x)`, padL, 18);
+  ctx.fillText(`Depth (max ${maxD.toFixed(1)}x)`, padL, 18);
+  ctx.textAlign = "right";
   ctx.fillStyle = "#b45309";
-  ctx.fillText(`GC% (${fmtNum(rows.length)} windows)`, padL + 170, 18);
+  ctx.fillText(`GC% (${fmtNum(rows.length)} win)`, W - padR, 18);
 
   winChartMeta = { rows, padL, plotW, W, H };
 }
@@ -883,17 +899,22 @@ function updateJpCalc() {
 function closeMobileSidebar() {
   document.getElementById("sidebar").classList.remove("open");
   document.getElementById("sidebar-backdrop").classList.remove("open");
+  document.body.classList.remove("drawer-open");
   document.getElementById("menu-toggle").setAttribute("aria-expanded", "false");
 }
 
 function activateTab(tabName) {
   const tabs = document.querySelectorAll(".side-link");
+  const mobileTabs = document.querySelectorAll(".mnav-btn");
   const panels = document.querySelectorAll(".panel");
   tabs.forEach((b) => {
     const isActive = b.dataset.tab === tabName;
     b.classList.toggle("active", isActive);
     b.setAttribute("aria-selected", String(isActive));
     b.setAttribute("tabindex", isActive ? "0" : "-1");
+  });
+  mobileTabs.forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tabName);
   });
   panels.forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
   renderTopbarForTab(tabName);
@@ -916,9 +937,9 @@ function activateTab(tabName) {
 function setupCanvasTooltips() {
   const mrCanvas = document.getElementById("mr-chart");
   const mrTip = document.getElementById("mr-tooltip");
-  mrCanvas.addEventListener("mousemove", (e) => {
+  const inspectMrAt = (clientX, clientY) => {
     const rect = mrCanvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
+    const x = clientX - rect.left;
     const hit = mrBarRects.find((b) => x >= b.x1 && x <= b.x2);
     if (!hit) {
       mrTip.hidden = true;
@@ -935,11 +956,15 @@ function setupCanvasTooltips() {
       Adaptive: ${Number(g.adap).toFixed(2)} s (${sign}${deltaPct}%)
     `;
     mrTip.hidden = false;
-    const left = Math.min(rect.width - mrTip.offsetWidth - 10, Math.max(10, x + 12));
-    const top = Math.max(10, e.clientY - rect.top - 56);
+    const left = Math.min(rect.width - mrTip.offsetWidth - 8, Math.max(8, x + 10));
+    const top = Math.max(8, clientY - rect.top - 56);
     mrTip.style.left = `${left}px`;
     mrTip.style.top = `${top}px`;
-  });
+  };
+  mrCanvas.addEventListener("mousemove", (e) => inspectMrAt(e.clientX, e.clientY));
+  mrCanvas.addEventListener("touchstart", (e) => {
+    if (e.touches[0]) inspectMrAt(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
   mrCanvas.addEventListener("mouseleave", () => {
     mrTip.hidden = true;
     renderStage15Chart(1, -1);
@@ -947,13 +972,13 @@ function setupCanvasTooltips() {
 
   const winCanvas = document.getElementById("window-canvas");
   const winTip = document.getElementById("win-tooltip");
-  winCanvas.addEventListener("mousemove", (e) => {
+  const inspectWinAt = (clientX, clientY) => {
     if (!winChartMeta || !winChartMeta.rows.length) {
       winTip.hidden = true;
       return;
     }
     const rect = winCanvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
+    const x = clientX - rect.left;
     const { rows, padL, plotW } = winChartMeta;
     const frac = Math.min(1, Math.max(0, (x - padL) / Math.max(1, plotW)));
     const idx = Math.round(frac * (rows.length - 1));
@@ -965,11 +990,18 @@ function setupCanvasTooltips() {
       GC Content: ${r.gc.toFixed(1)}%
     `;
     winTip.hidden = false;
-    const left = Math.min(rect.width - winTip.offsetWidth - 10, Math.max(10, x + 12));
-    const top = Math.max(10, e.clientY - rect.top - 58);
+    const left = Math.min(rect.width - winTip.offsetWidth - 8, Math.max(8, x + 10));
+    const top = Math.max(8, clientY - rect.top - 58);
     winTip.style.left = `${left}px`;
     winTip.style.top = `${top}px`;
-  });
+  };
+  winCanvas.addEventListener("mousemove", (e) => inspectWinAt(e.clientX, e.clientY));
+  winCanvas.addEventListener("touchmove", (e) => {
+    if (e.touches[0]) inspectWinAt(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+  winCanvas.addEventListener("touchstart", (e) => {
+    if (e.touches[0]) inspectWinAt(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
   winCanvas.addEventListener("mouseleave", () => {
     winTip.hidden = true;
     renderWindowChart(-1);
@@ -990,15 +1022,24 @@ function setupControls() {
     });
   });
 
+  document.querySelectorAll(".mnav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+  });
+
   document.getElementById("menu-toggle").addEventListener("click", () => {
     const sb = document.getElementById("sidebar");
     const bd = document.getElementById("sidebar-backdrop");
     const open = !sb.classList.contains("open");
     sb.classList.toggle("open", open);
     bd.classList.toggle("open", open);
+    document.body.classList.toggle("drawer-open", open);
     document.getElementById("menu-toggle").setAttribute("aria-expanded", String(open));
   });
+  document.getElementById("sidebar-close").addEventListener("click", closeMobileSidebar);
   document.getElementById("sidebar-backdrop").addEventListener("click", closeMobileSidebar);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMobileSidebar();
+  });
 
   document.getElementById("btn-play-stat").addEventListener("click", () => startReplay("static"));
   document.getElementById("btn-play-adap").addEventListener("click", () => startReplay("adaptive"));
@@ -1017,13 +1058,18 @@ function setupControls() {
   setupCanvasTooltips();
 
   let resizeTimer = null;
-  window.addEventListener("resize", () => {
+  const scheduleChartReflow = () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       renderStage15Chart(1, -1);
       renderWindowChart(-1);
-    }, 100);
-  });
+    }, 80);
+  };
+  window.addEventListener("resize", scheduleChartReflow);
+  if (typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(scheduleChartReflow);
+    document.querySelectorAll(".chart-box").forEach((box) => ro.observe(box));
+  }
 
   document.getElementById("cluster-file-input").addEventListener("change", (e) => {
     const file = e.target.files[0];
