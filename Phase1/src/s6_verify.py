@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-s6_verify.py — Stage 1.6 Streaming O(1)-RAM Output Matching & Samaddar Alg 3 Validator.
+s6_verify.py — GenoBalance Stage 1.6 Streaming Verification & BaseProfiler Validator.
 
 Performs strict three-way verification without loading multi-million-row TSVs into RAM:
   1. Static vs Adaptive two-pointer 18-column comparison + SHA-256 bit-identical check
-  2. Full Samaddar Alg 3 conservation invariants, monotonic ordering & duplicate checks
+  2. BaseProfiler per-base conservation invariants, monotonic ordering & duplicate checks
   3. Multi-sample-aware ground-truth comparison against `samtools mpileup` (`aligned_cov`)
-  4. Sample-aware 10kb window analytics (Fig 7) & Phase 1 final summary reports
+  4. True O(S)-RAM streaming 10-kb window analytics & GenoBalance Phase 1 summary reports
 """
 
 import argparse
@@ -112,7 +112,7 @@ def iter_bp(path, stream_stats=None):
 
 
 def check_invariants(vals):
-    """Verify full Samaddar Alg 3 internal conservation laws on a single position.
+    """Verify full BaseProfiler internal conservation laws on a single position.
 
     vals order (15 elements):
       [0] base_cov, [1..4] A, T, C, G, [5..8] M, X, D, I,
@@ -157,14 +157,7 @@ def check_invariants(vals):
     return True
 
 
-def add_window_bin(bins, key, vals):
-    """Accumulate per-base counts into sample-aware 10kb genomic windows."""
-    c, pos, sample_id = key
-    b_start = ((pos - 1) // 10000) * 10000 + 1
-    bk = (sample_id, c, b_start)
-    if bk not in bins:
-        bins[bk] = [0, 0, 0, 0, 0, 0, 0, 0]
-    b = bins[bk]
+def _accumulate_bin_entry(b, vals):
     b[0] += 1                                                      # covered_bases
     b[1] += int(vals[13])                                          # sum aligned_cov
     b[2] += int(vals[3]) + int(vals[4])                            # C + G
@@ -175,8 +168,90 @@ def add_window_bin(bins, key, vals):
     b[7] += int(vals[5]) + int(vals[6])                            # M + X (excludes deletions)
 
 
-def compare_static_adaptive(st_path, ad_path):
-    """Two-pointer streaming compare of Static vs Adaptive outputs and Fig 7 binning."""
+def add_window_bin(bins, key, vals):
+    """Accumulate per-base counts into sample-aware 10kb genomic windows."""
+    c, pos, sample_id = key
+    b_start = ((pos - 1) // 10000) * 10000 + 1
+    bk = (sample_id, c, b_start)
+    if bk not in bins:
+        bins[bk] = [0, 0, 0, 0, 0, 0, 0, 0]
+    _accumulate_bin_entry(bins[bk], vals)
+
+
+class StreamingWindowWriter:
+    """True O(S)-RAM streaming 10-kb window aggregator and TSV writer.
+
+    Because sorted BaseProfiler output is ordered by (chrom, pos, sample_id),
+    all records belonging to a genomic 10-kb bin (chrom, bin_start) arrive
+    contiguously across all S samples. Completed windows are flushed to disk as
+    soon as (chrom, bin_start) advances.
+    """
+
+    def __init__(self, out_path):
+        self.out_path = out_path
+        self._fh = None
+        self._cur_win = None
+        self._active = {}
+        self.windows_written = 0
+        self.max_active_bins = 0
+        self.cnv_windows = []
+
+    def __enter__(self):
+        self._fh = open(self.out_path, "w", encoding="utf-8", newline="\n")
+        self._fh.write(
+            "sample_id\tchrom\twin_start\twin_end\tcovered_bases\t"
+            "window_mean_depth\tcovered_mean_depth\tgc_pct\tmean_qual_bin\tmismatch_rate_pct\n"
+        )
+        return self
+
+    def add(self, key, vals):
+        c, pos, sample_id = key
+        b_start = ((pos - 1) // 10000) * 10000 + 1
+        win_key = (c, b_start)
+        if self._cur_win is not None and win_key != self._cur_win:
+            self._flush_current()
+        self._cur_win = win_key
+        if sample_id not in self._active:
+            self._active[sample_id] = [0, 0, 0, 0, 0, 0, 0, 0]
+        _accumulate_bin_entry(self._active[sample_id], vals)
+        if len(self._active) > self.max_active_bins:
+            self.max_active_bins = len(self._active)
+
+    def _flush_current(self):
+        if self._cur_win is None or not self._active:
+            return
+        c, bs = self._cur_win
+        for sample_id in sorted(self._active.keys()):
+            nb, scov, sgc, satcg, swq, sqc, smm, smx = self._active[sample_id]
+            win_mean_d = round(scov / 10000.0, 3)
+            cov_mean_d = round(scov / nb, 3) if nb else 0.0
+            gc_p = round(sgc / satcg * 100.0, 2) if satcg else 0.0
+            mq = round(swq / sqc, 3) if sqc else 0.0
+            mm_r = round(smm / smx * 100.0, 3) if smx else 0.0
+            self._fh.write(
+                f"{sample_id}\t{c}\t{bs}\t{bs + 9999}\t{nb}\t"
+                f"{win_mean_d}\t{cov_mean_d}\t{gc_p}\t{mq}\t{mm_r}\n"
+            )
+            self.windows_written += 1
+            if c in ("1", "chr1") and 2100000 <= bs <= 3100000:
+                self.cnv_windows.append((sample_id, bs, win_mean_d, cov_mean_d, gc_p, mq))
+        self._active.clear()
+
+    def close(self):
+        if self._fh is not None:
+            try:
+                self._flush_current()
+            finally:
+                self._fh.close()
+                self._fh = None
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+        return False
+
+
+def compare_static_adaptive(st_path, ad_path, window_out_path=None):
+    """Two-pointer streaming compare of Static vs Adaptive outputs and O(S) 10-kb binning."""
     st_stats = _new_stream_stats()
     ad_stats = _new_stream_stats()
     st_it = iter_bp(st_path, st_stats)
@@ -186,41 +261,55 @@ def compare_static_adaptive(st_path, ad_path):
 
     st_cnt = ad_cnt = st_inv = ad_inv = unique_keys = exact_match = 0
     diff_samples = []
-    bins = {}
+    bins = {} if window_out_path is None else None
+    win_writer = StreamingWindowWriter(window_out_path) if window_out_path is not None else None
 
-    while st_cur is not None or ad_cur is not None:
-        unique_keys += 1
-        if st_cur is not None and (ad_cur is None or key_lt(st_cur[0], ad_cur[0])):
-            st_cnt += 1
-            if check_invariants(st_cur[1]):
-                st_inv += 1
-            if len(diff_samples) < 5:
-                diff_samples.append({"key": str(st_cur[0]), "issue": "only_in_static"})
-            st_cur = next(st_it, None)
-        elif ad_cur is not None and (st_cur is None or key_lt(ad_cur[0], st_cur[0])):
-            ad_cnt += 1
-            if check_invariants(ad_cur[1]):
-                ad_inv += 1
-            add_window_bin(bins, ad_cur[0], ad_cur[1])
-            if len(diff_samples) < 5:
-                diff_samples.append({"key": str(ad_cur[0]), "issue": "only_in_adaptive"})
-            ad_cur = next(ad_it, None)
-        else:
-            st_cnt += 1
-            ad_cnt += 1
-            if check_invariants(st_cur[1]):
-                st_inv += 1
-            if check_invariants(ad_cur[1]):
-                ad_inv += 1
-            add_window_bin(bins, ad_cur[0], ad_cur[1])
-            if st_cur[1] == ad_cur[1]:
-                exact_match += 1
-            elif len(diff_samples) < 5:
-                diff_samples.append({"key": str(ad_cur[0]), "issue": "value_mismatch"})
-            st_cur = next(st_it, None)
-            ad_cur = next(ad_it, None)
+    if win_writer is not None:
+        win_writer.__enter__()
 
-    return {
+    try:
+        while st_cur is not None or ad_cur is not None:
+            unique_keys += 1
+            if st_cur is not None and (ad_cur is None or key_lt(st_cur[0], ad_cur[0])):
+                st_cnt += 1
+                if check_invariants(st_cur[1]):
+                    st_inv += 1
+                if len(diff_samples) < 5:
+                    diff_samples.append({"key": str(st_cur[0]), "issue": "only_in_static"})
+                st_cur = next(st_it, None)
+            elif ad_cur is not None and (st_cur is None or key_lt(ad_cur[0], st_cur[0])):
+                ad_cnt += 1
+                if check_invariants(ad_cur[1]):
+                    ad_inv += 1
+                if win_writer is not None:
+                    win_writer.add(ad_cur[0], ad_cur[1])
+                else:
+                    add_window_bin(bins, ad_cur[0], ad_cur[1])
+                if len(diff_samples) < 5:
+                    diff_samples.append({"key": str(ad_cur[0]), "issue": "only_in_adaptive"})
+                ad_cur = next(ad_it, None)
+            else:
+                st_cnt += 1
+                ad_cnt += 1
+                if check_invariants(st_cur[1]):
+                    st_inv += 1
+                if check_invariants(ad_cur[1]):
+                    ad_inv += 1
+                if win_writer is not None:
+                    win_writer.add(ad_cur[0], ad_cur[1])
+                else:
+                    add_window_bin(bins, ad_cur[0], ad_cur[1])
+                if st_cur[1] == ad_cur[1]:
+                    exact_match += 1
+                elif len(diff_samples) < 5:
+                    diff_samples.append({"key": str(ad_cur[0]), "issue": "value_mismatch"})
+                st_cur = next(st_it, None)
+                ad_cur = next(ad_it, None)
+    finally:
+        if win_writer is not None:
+            win_writer.close()
+
+    result = {
         "st_cnt": st_cnt,
         "ad_cnt": ad_cnt,
         "st_inv": st_inv,
@@ -228,10 +317,17 @@ def compare_static_adaptive(st_path, ad_path):
         "unique_keys": unique_keys,
         "exact_match": exact_match,
         "diff_samples": diff_samples,
-        "bins": bins,
         "static_stream_issues": st_stats,
         "adaptive_stream_issues": ad_stats,
     }
+    if win_writer is not None:
+        result["windows_written"] = win_writer.windows_written
+        result["max_active_bins"] = win_writer.max_active_bins
+        result["cnv_windows"] = win_writer.cnv_windows
+    else:
+        result["bins"] = bins
+        result["windows_written"] = len(bins)
+    return result
 
 
 def write_window_analytics(bins, rec_dir):
@@ -254,27 +350,27 @@ def write_window_analytics(bins, rec_dir):
                 f"{sample_id}\t{c}\t{bs}\t{bs + 9999}\t{nb}\t"
                 f"{win_mean_d}\t{cov_mean_d}\t{gc_p}\t{mq}\t{mm_r}\n"
             )
-            if c == "1" and 2100000 <= bs <= 3100000:
+            if c in ("1", "chr1") and 2100000 <= bs <= 3100000:
                 cnv_windows.append((sample_id, bs, win_mean_d, cov_mean_d, gc_p, mq))
     return cnv_windows
 
 
 def iter_gt(path, stream_stats=None):
-    """Yield ((chrom, pos), depth) for non-zero mpileup positions."""
+    """Yield ((chrom, pos), depth) for non-zero 3-column mpileup ground-truth rows."""
     if not os.path.exists(path):
         return
     prev_pos = None
     with open(path, "r", encoding="utf-8") as f:
         for lineno, raw_line in enumerate(f, start=1):
-            line = raw_line.strip()
+            line = raw_line.rstrip("\r\n")
             if not line:
                 continue
             p = line.split("\t")
-            if len(p) < 3:
+            if len(p) != 3 or not p[0]:
                 _record_issue(
                     stream_stats,
                     "malformed",
-                    f"mpileup_gt line {lineno}: expected >=3 columns, got {len(p)}",
+                    f"mpileup_gt line {lineno}: expected exactly 3 columns (chrom, pos, depth), got {len(p)}",
                 )
                 continue
             try:
@@ -345,6 +441,8 @@ def compare_mpileup_ground_truth(gt_path, ad_path):
     if not os.path.exists(gt_path):
         return {
             "ground_truth_present": False,
+            "ground_truth_empty": True,
+            "gt_positions_read": 0,
             "positions_checked": 0,
             "exact_coverage_matches": 0,
             "concordance_pct": 0.0,
@@ -358,12 +456,14 @@ def compare_mpileup_ground_truth(gt_path, ad_path):
     gt_cur = next(gt_it, None)
     ac_cur = next(ac_it, None)
 
+    gt_rows_read = 0
     gt_checked = gt_exact = max_abs_err = 0
     gt_mismatches = []
 
     while gt_cur is not None or ac_cur is not None:
         gt_checked += 1
         if gt_cur is not None and (ac_cur is None or pos_lt(gt_cur[0], ac_cur[0])):
+            gt_rows_read += 1
             err = gt_cur[1]
             if err > max_abs_err:
                 max_abs_err = err
@@ -378,6 +478,7 @@ def compare_mpileup_ground_truth(gt_path, ad_path):
                 gt_mismatches.append({"pos": str(ac_cur[0]), "samtools": 0, "adaptive": ac_cur[1]})
             ac_cur = next(ac_it, None)
         else:
+            gt_rows_read += 1
             err = abs(gt_cur[1] - ac_cur[1])
             if err > max_abs_err:
                 max_abs_err = err
@@ -391,6 +492,8 @@ def compare_mpileup_ground_truth(gt_path, ad_path):
     gt_pct = round(gt_exact / gt_checked * 100.0, 6) if gt_checked else 0.0
     return {
         "ground_truth_present": True,
+        "ground_truth_empty": (gt_rows_read == 0),
+        "gt_positions_read": gt_rows_read,
         "positions_checked": gt_checked,
         "exact_coverage_matches": gt_exact,
         "concordance_pct": gt_pct,
@@ -401,8 +504,12 @@ def compare_mpileup_ground_truth(gt_path, ad_path):
 
 
 def load_or_merge_mr_timings(meta_dir):
-    """Load mr_timings.json or rebuild it from stat_timing.json + adap_timing.json
-    while preserving any existing `mode` field."""
+    """Load mr_timings.json or rebuild it from stat_timing.json + adap_timing.json.
+
+    Enforces metadata consistency across (mode, n_maps, n_reds, sample_id) and
+    never lets a stale mr_timings.json overwrite fresh mode metadata from
+    stat_timing.json / adap_timing.json.
+    """
     st_file = os.path.join(meta_dir, "stat_timing.json")
     ad_file = os.path.join(meta_dir, "adap_timing.json")
     tim_file = os.path.join(meta_dir, "mr_timings.json")
@@ -420,15 +527,41 @@ def load_or_merge_mr_timings(meta_dir):
             st = json.load(f)
         with open(ad_file, "r", encoding="utf-8") as f:
             ad = json.load(f)
-        ad_w = ad["wall_clock_sec"]
-        st_sf = st["reducer_straggler_factor"]
-        preserved_mode = existing_mode or ad.get("mode") or st.get("mode") or "merged_in_p16"
+
+        mismatches = []
+        for key in ("mode", "n_maps", "n_reds", "sample_id"):
+            st_val = st.get(key)
+            ad_val = ad.get(key)
+            if st_val is not None and ad_val is not None and st_val != ad_val:
+                mismatches.append(f"{key}: static={st_val!r} vs adaptive={ad_val!r}")
+
+        if mismatches:
+            sys.stderr.write(
+                "WARNING: Refusing to merge mr_timings.json due to metadata mismatch ("
+                + ", ".join(mismatches)
+                + ")\n"
+            )
+            return {
+                "metadata_mismatch": True,
+                "mismatch_details": mismatches,
+                "static_baseline": st,
+                "adaptive_proposed": ad,
+            }
+
+        st_w = st.get("wall_clock_sec", 0.0)
+        ad_w = ad.get("wall_clock_sec", 0.0)
+        st_sf = st.get("reducer_straggler_factor", 0.0)
+        ad_sf = ad.get("reducer_straggler_factor", 0.0)
+        fresh_mode = ad.get("mode") or st.get("mode")
+        resolved_mode = fresh_mode or existing_mode or "merged_in_p16"
+
         mr_tim = {
-            "mode": preserved_mode,
-            "static_samaddar": st,
+            "mode": resolved_mode,
+            "metadata_mismatch": False,
+            "static_baseline": st,
             "adaptive_proposed": ad,
-            "speedup": round(st["wall_clock_sec"] / ad_w, 4) if ad_w > 0 else 1.0,
-            "reducer_sf_reduction_pct": round((st_sf - ad["reducer_straggler_factor"]) / st_sf * 100.0, 2)
+            "speedup": round(st_w / ad_w, 4) if ad_w > 0 else 1.0,
+            "reducer_sf_reduction_pct": round((st_sf - ad_sf) / st_sf * 100.0, 2)
             if st_sf > 0
             else 0.0,
         }
@@ -436,8 +569,19 @@ def load_or_merge_mr_timings(meta_dir):
             json.dump(mr_tim, f, indent=2)
         return mr_tim
 
-    if existing_data is not None:
+    if isinstance(existing_data, dict):
         return existing_data
+    return {}
+
+
+def _load_optional_json(filename, *dirs):
+    for d in dirs:
+        if not d:
+            continue
+        path = os.path.join(d, filename)
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
     return {}
 
 
@@ -445,18 +589,19 @@ def _has_stream_issues(stats):
     return (stats["malformed"] + stats["duplicates"] + stats["unsorted"]) > 0
 
 
-def run_verification(loc, meta, ver, rec, strict=True):
+def run_verification(loc, meta, ver, rec, strict=True, allow_missing_gt=False):
     """Execute full streaming verification, write reports, and return (passed, match_rep)."""
     os.makedirs(rec, exist_ok=True)
     st_path = os.path.join(ver, "static_all.tsv")
     ad_path = os.path.join(ver, "adaptive_all.tsv")
     gt_path = os.path.join(ver, "mpileup_gt.tsv")
+    win_path = os.path.join(rec, "window_analytics_10kb.tsv")
 
     st_sha = sha256_file(st_path)
     ad_sha = sha256_file(ad_path)
 
-    cmp_res = compare_static_adaptive(st_path, ad_path)
-    cnv_windows = write_window_analytics(cmp_res["bins"], rec)
+    cmp_res = compare_static_adaptive(st_path, ad_path, window_out_path=win_path)
+    cnv_windows = cmp_res["cnv_windows"]
     gt_rep = compare_mpileup_ground_truth(gt_path, ad_path)
 
     u_keys = cmp_res["unique_keys"]
@@ -488,6 +633,13 @@ def run_verification(loc, meta, ver, rec, strict=True):
                 f"{label}_stream_issues: malformed={s_stats['malformed']}, "
                 f"unsorted={s_stats['unsorted']}, duplicates={s_stats['duplicates']}"
             )
+
+    if strict and not allow_missing_gt:
+        if not gt_rep["ground_truth_present"]:
+            failure_reasons.append("ground_truth_missing: mpileup_gt.tsv not found")
+        elif gt_rep.get("ground_truth_empty", False):
+            failure_reasons.append("ground_truth_empty: mpileup_gt.tsv contains 0 valid positions")
+
     gt_checked = gt_rep["positions_checked"]
     gt_exact = gt_rep["exact_coverage_matches"]
     if gt_checked > 0 and gt_exact != gt_checked:
@@ -500,6 +652,7 @@ def run_verification(loc, meta, ver, rec, strict=True):
 
     match_rep = {
         "strict_mode": strict,
+        "allow_missing_gt": allow_missing_gt,
         "verification_passed": passed,
         "failure_reasons": failure_reasons,
         "static_vs_adaptive": {
@@ -515,18 +668,23 @@ def run_verification(loc, meta, ver, rec, strict=True):
             "static_stream_issues": cmp_res["static_stream_issues"],
             "adaptive_stream_issues": cmp_res["adaptive_stream_issues"],
         },
-        "samaddar_alg3_invariants": {
+        "base_profiler_invariants": {
             "static_conservation_passed": f"{cmp_res['st_inv']}/{cmp_res['st_cnt']}",
             "adaptive_conservation_passed": f"{cmp_res['ad_inv']}/{cmp_res['ad_cnt']}",
         },
         "samtools_mpileup_ground_truth": gt_rep,
-        "samaddar_fig7_query_1_2100kb_3100kb": {
+        "cnv_window_query_1_2100kb_3100kb": {
             "windows_evaluated": len(cnv_windows),
             "mean_depth": round(statistics.mean([w[3] for w in cnv_windows]), 2) if cnv_windows else 0,
             "mean_window_depth": round(statistics.mean([w[2] for w in cnv_windows]), 2) if cnv_windows else 0,
             "mean_covered_depth": round(statistics.mean([w[3] for w in cnv_windows]), 2) if cnv_windows else 0,
-            "max_window_depth": max([w[3] for w in cnv_windows]) if cnv_windows else 0,
+            "max_window_depth": max([w[2] for w in cnv_windows]) if cnv_windows else 0,
+            "max_covered_depth": max([w[3] for w in cnv_windows]) if cnv_windows else 0,
             "mean_gc_pct": round(statistics.mean([w[4] for w in cnv_windows]), 2) if cnv_windows else 0,
+        },
+        "window_streaming_stats": {
+            "windows_written": cmp_res["windows_written"],
+            "max_active_bins": cmp_res["max_active_bins"],
         },
     }
 
@@ -534,22 +692,20 @@ def run_verification(loc, meta, ver, rec, strict=True):
         json.dump(match_rep, f, indent=2)
 
     mr_tim = load_or_merge_mr_timings(meta)
-    bal_file = os.path.join(loc, "balance.json")
-    rf_file = os.path.join(loc, "rf_info.json")
-    bal = {}
-    if os.path.exists(bal_file):
-        with open(bal_file, "r", encoding="utf-8") as f:
-            bal = json.load(f)
-    rf = {}
-    if os.path.exists(rf_file):
-        with open(rf_file, "r", encoding="utf-8") as f:
-            rf = json.load(f)
+    sampling_info = _load_optional_json("sampling_info.json", meta, loc)
+    rf = _load_optional_json("rf_info.json", loc, meta)
+    bal = _load_optional_json("balance.json", loc, meta)
+    hlpt_results = _load_optional_json("results.json", meta, loc)
 
     final_summary = {
-        "project_phase": "Phase 1 Complete (Samaddar BaseProfiler + Adaptive & HLPT Extensions)",
-        "stage_1_1_sampling": "2% Cochran-validated (-F 0x704 -q 20) + Min-Max normalized",
+        "project": "GenoBalance — Final Year Group Research Project",
+        "project_phase": "Phase 1 Complete — GenoBalance Adaptive BaseProfiler & HLPT Pipeline",
+        "stage_1_1_sampling": sampling_info or {
+            "summary": "2% Cochran-validated (-F 0x704 -q 20) + Min-Max normalized"
+        },
         "stage_1_2_rf_regressor": rf,
         "stage_1_3_genome_partitioning": bal,
+        "stage_1_4_hlpt_scheduling": hlpt_results,
         "stage_1_5_hadoop_mapreduce": mr_tim,
         "stage_1_6_verification": match_rep,
     }
@@ -558,8 +714,8 @@ def run_verification(loc, meta, ver, rec, strict=True):
 
     lines = [
         "====================================================================",
-        "  PHASE 1 FINAL EXECUTION & VERIFICATION REPORT",
-        "  (Samaddar et al. 2019 BaseProfiler + Adaptive Sampling + HLPT)",
+        "  GENOBALANCE — PHASE 1 FINAL EXECUTION & VERIFICATION REPORT",
+        "  (Adaptive Sampling + RF Cost Model + LPT/HLPT Distributed Profiling)",
         "====================================================================",
         "",
         "1. OUTPUT MATCHING & CORRECTNESS VALIDATION",
@@ -567,7 +723,7 @@ def run_verification(loc, meta, ver, rec, strict=True):
         f"   Static vs Adaptive Rows       : {cmp_res['st_cnt']:,} vs {cmp_res['ad_cnt']:,}",
         f"   Exact 18-Col <K1R,V1R> Match  : {exact_match:,} / {u_keys:,} ({match_pct}%)",
         f"   SHA-256 Bit-Identical Check   : {st_sha == ad_sha}",
-        f"   Samaddar Alg 3 Invariants OK  : {cmp_res['ad_inv']:,} / {cmp_res['ad_cnt']:,}",
+        f"   BaseProfiler Invariants OK    : {cmp_res['ad_inv']:,} / {cmp_res['ad_cnt']:,}",
         f"   Samtools mpileup Concordance  : {gt_exact:,} / {gt_checked:,} ({gt_rep['concordance_pct']}%)",
         f"   Max Coverage Discrepancy      : {gt_rep['max_abs_diff']} reads",
         "",
@@ -579,29 +735,37 @@ def run_verification(loc, meta, ver, rec, strict=True):
         lines.append("")
 
     if mr_tim:
-        st_m = mr_tim["static_samaddar"]
-        ad_m = mr_tim["adaptive_proposed"]
-        sc = st_m.get("counters", {})
-        ac = ad_m.get("counters", {})
-        lines += [
-            "2. HADOOP MAPREDUCE PERFORMANCE COMPARISON (A/B TEST)",
-            f"   Mode                          : {mr_tim.get('mode', 'unknown')}",
-            f"   Static Makespan (Wall-Clock)  : {st_m['wall_clock_sec']} s",
-            f"   Adaptive+HLPT Makespan        : {ad_m['wall_clock_sec']} s",
-            f"   Real MapReduce Speedup        : {mr_tim['speedup']}x",
-            f"   All-Maps Slot Time (ms)       : Static={sc.get('map_time_ms', 0):,} | Adaptive={ac.get('map_time_ms', 0):,}",
-            f"   All-Reduces Slot Time (ms)    : Static={sc.get('reduce_time_ms', 0):,} | Adaptive={ac.get('reduce_time_ms', 0):,}",
-            f"   Static Reducer SF             : {st_m['reducer_straggler_factor']} (CV={st_m['reducer_cv_pct']}%)",
-            f"   Adaptive Reducer SF           : {ad_m['reducer_straggler_factor']} (CV={ad_m['reducer_cv_pct']}%)",
-            f"   Reducer Bytes Distribution    : Static={st_m['reducer_part_bytes']}",
-            f"                                   Adaptive={ad_m['reducer_part_bytes']}",
-            "",
-        ]
+        if mr_tim.get("metadata_mismatch"):
+            details = ", ".join(mr_tim.get("mismatch_details", []))
+            lines += [
+                "2. HADOOP MAPREDUCE PERFORMANCE COMPARISON (A/B TEST)",
+                f"   Status                        : SKIPPED (metadata mismatch: {details})",
+                "",
+            ]
+        else:
+            st_m = mr_tim.get("static_baseline") or mr_tim.get("static_samaddar") or {}
+            ad_m = mr_tim.get("adaptive_proposed") or {}
+            sc = st_m.get("counters") or {}
+            ac = ad_m.get("counters") or {}
+            lines += [
+                "2. HADOOP MAPREDUCE PERFORMANCE COMPARISON (A/B TEST)",
+                f"   Mode                          : {mr_tim.get('mode', 'unknown')}",
+                f"   Static Makespan (Wall-Clock)  : {st_m.get('wall_clock_sec', 'N/A')} s",
+                f"   Adaptive+HLPT Makespan        : {ad_m.get('wall_clock_sec', 'N/A')} s",
+                f"   Real MapReduce Speedup        : {mr_tim.get('speedup', 'N/A')}x",
+                f"   All-Maps Slot Time (ms)       : Static={(sc.get('map_time_ms') or 0):,} | Adaptive={(ac.get('map_time_ms') or 0):,}",
+                f"   All-Reduces Slot Time (ms)    : Static={(sc.get('reduce_time_ms') or 0):,} | Adaptive={(ac.get('reduce_time_ms') or 0):,}",
+                f"   Static Reducer SF             : {st_m.get('reducer_straggler_factor', 'N/A')} (CV={st_m.get('reducer_cv_pct', 'N/A')}%)",
+                f"   Adaptive Reducer SF           : {ad_m.get('reducer_straggler_factor', 'N/A')} (CV={ad_m.get('reducer_cv_pct', 'N/A')}%)",
+                f"   Reducer Bytes Distribution    : Static={st_m.get('reducer_part_bytes', [])}",
+                f"                                   Adaptive={ad_m.get('reducer_part_bytes', [])}",
+                "",
+            ]
 
     lines += [
         "3. REUSABLE REPOSITORY (FOR PHASE 2 SeqClust & PHASE 3 ContigClust)",
         f"   Total Base Records Stored     : {cmp_res['ad_cnt']:,}",
-        f"   10kb Analytics Windows (Fig7) : {len(cmp_res['bins']):,}",
+        f"   10kb Analytics Windows        : {cmp_res['windows_written']:,}",
         "====================================================================",
     ]
 
@@ -614,9 +778,11 @@ def run_verification(loc, meta, ver, rec, strict=True):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Stage 1.6 streaming verification and analytics.")
+    parser = argparse.ArgumentParser(
+        description="GenoBalance Stage 1.6 streaming verification and analytics."
+    )
     parser.add_argument("--loc", required=True, help="Local p1out directory.")
-    parser.add_argument("--meta", required=True, help="Local mr_meta directory.")
+    parser.add_argument("--meta", "--meta-dir", dest="meta", required=True, help="Local mr_meta directory.")
     parser.add_argument("--ver", required=True, help="Local verify directory.")
     parser.add_argument("--rec", required=True, help="Local records directory.")
     parser.add_argument(
@@ -632,9 +798,22 @@ def main():
         action="store_false",
         help="Report verification failures without exiting non-zero.",
     )
+    parser.add_argument(
+        "--allow-missing-gt",
+        action="store_true",
+        default=False,
+        help="Allow missing or empty mpileup_gt.tsv even in --strict mode.",
+    )
     args = parser.parse_args()
 
-    passed, match_rep = run_verification(args.loc, args.meta, args.ver, args.rec, strict=args.strict)
+    passed, match_rep = run_verification(
+        args.loc,
+        args.meta,
+        args.ver,
+        args.rec,
+        strict=args.strict,
+        allow_missing_gt=args.allow_missing_gt,
+    )
     if args.strict and not passed:
         sys.stderr.write(
             "ERROR: Strict verification failed: " + "; ".join(match_rep["failure_reasons"]) + "\n"
