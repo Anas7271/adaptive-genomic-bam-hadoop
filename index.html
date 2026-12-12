@@ -4,16 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="GenoBalance — Final Year Group Research Prototype for Adaptive Genomic Partitioning, HLPT Scheduling, and Exact BAM Profiling on Apache Hadoop YARN." />
-  <title>GenoBalance — Adaptive Genomic Partitioning &amp; BAM Profiling Prototype</title>
+  <title>GenoBalance — Adaptive Genomic Partitioning &amp; BAM Profiling Workbench</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8' fill='%230F172A'/%3E%3Crect x='7' y='9' width='22' height='3.5' rx='1.75' fill='%2314B8A6'/%3E%3Crect x='7' y='16.25' width='14' height='3.5' rx='1.75' fill='%23E2E8F0'/%3E%3Crect x='23' y='16.25' width='6' height='3.5' rx='1.75' fill='%2314B8A6'/%3E%3Crect x='7' y='23.5' width='9' height='3.5' rx='1.75' fill='%2314B8A6'/%3E%3Crect x='18' y='23.5' width='11' height='3.5' rx='1.75' fill='%2394A3B8'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="assets/styles.css" />
 </head>
 <body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <div class="brand">
+  <div class="app-shell">
+    <!-- LEFT SIDEBAR -->
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <svg width="34" height="34" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
             <rect width="36" height="36" rx="9" fill="#0F172A" />
             <rect x="7" y="9" width="22" height="3.2" rx="1.6" fill="#14B8A6" />
             <rect x="7" y="16.4" width="13.5" height="3.2" rx="1.6" fill="#F8FAFC" />
@@ -22,496 +23,557 @@
             <rect x="18.5" y="23.8" width="10.5" height="3.2" rx="1.6" fill="#94A3B8" />
           </svg>
         </div>
-        <div class="brand-copy">
-          <div class="brand-title-line">
-            <h1>GenoBalance</h1>
-            <span class="scope-pill">FYP Research Prototype</span>
-          </div>
-          <p class="subtitle">Sampling-Assisted Adaptive Genomic Partitioning &amp; Exact BAM Profiling on Apache Hadoop 3.3.6 YARN</p>
+        <div>
+          <div class="brand-name">GenoBalance</div>
+          <div class="brand-tag">FYP Research Prototype</div>
         </div>
       </div>
 
-      <div class="header-actions">
-        <label class="btn btn-secondary file-btn" for="cluster-file-input" title="Upload p1_final_summary.json or window_analytics_10kb.tsv from HDFS">
+      <div class="nav-group-label">Workspace Pages</div>
+      <nav class="side-nav" role="tablist" aria-orientation="vertical">
+        <button class="side-link active" id="tab-btn-cluster" role="tab" aria-selected="true" aria-controls="tab-cluster" data-tab="cluster" tabindex="0">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="7" rx="2" />
+            <rect x="2" y="14" width="20" height="7" rx="2" />
+            <line x1="6" y1="6.5" x2="6.01" y2="6.5" />
+            <line x1="6" y1="17.5" x2="6.01" y2="17.5" />
+          </svg>
+          <span>Cluster &amp; MapReduce</span>
+          <span class="nav-chip">1.11x</span>
+        </button>
+
+        <button class="side-link" id="tab-btn-partitioning" role="tab" aria-selected="false" aria-controls="tab-partitioning" data-tab="partitioning" tabindex="-1">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="20" x2="18" y2="10" />
+            <line x1="12" y1="20" x2="12" y2="4" />
+            <line x1="6" y1="20" x2="6" y2="14" />
+          </svg>
+          <span>Sampling &amp; Partitioning</span>
+          <span class="nav-chip">99.7%</span>
+        </button>
+
+        <button class="side-link" id="tab-btn-baseprofiler" role="tab" aria-selected="false" aria-controls="tab-baseprofiler" data-tab="baseprofiler" tabindex="-1">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <ellipse cx="12" cy="5" rx="9" ry="3" />
+            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+          </svg>
+          <span>Base Profiler &amp; Storage</span>
+          <span class="nav-chip">7.06x</span>
+        </button>
+
+        <button class="side-link" id="tab-btn-architecture" role="tab" aria-selected="false" aria-controls="tab-architecture" data-tab="architecture" tabindex="-1">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="12 2 2 7 12 12 22 7 12 2" />
+            <polyline points="2 17 12 22 22 17" />
+            <polyline points="2 12 12 17 22 12" />
+          </svg>
+          <span>Research Gap &amp; Roadmap</span>
+          <span class="nav-chip">Ph 1</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+
+      <div class="sidebar-card">
+        <div class="sc-head">
+          <span class="dot ok" aria-hidden="true"></span>
+          <span>GCP Hadoop 3.3.6</span>
+        </div>
+        <dl class="sc-meta">
+          <div><dt>Dataset</dt><dd>NA12878 · 15.1 GB</dd></div>
+          <div><dt>Nodes</dt><dd>3 VMs · 4 Worker Cores</dd></div>
+          <div><dt>Verified</dt><dd>5.94M Bases · 0 Diff</dd></div>
+          <div><dt>Status</dt><dd>Publication Track</dd></div>
+        </dl>
+      </div>
+
+      <div class="sidebar-actions">
+        <label class="btn btn-secondary btn-full file-btn" for="cluster-file-input" title="Upload p1_final_summary.json or window_analytics_10kb.tsv from HDFS">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
             <polyline points="17 8 12 3 7 8" />
             <line x1="12" y1="3" x2="12" y2="15" />
           </svg>
-          <span>Load Telemetry</span>
+          <span>Load HDFS Telemetry</span>
           <input type="file" id="cluster-file-input" class="sr-only" accept=".json,.tsv" />
         </label>
 
-        <a class="btn btn-primary" href="https://github.com/Anas7271/adaptive-genomic-bam-hadoop" target="_blank" rel="noopener noreferrer" aria-label="View source repository on GitHub">
+        <a class="btn btn-primary btn-full" href="https://github.com/Anas7271/adaptive-genomic-bam-hadoop" target="_blank" rel="noopener noreferrer" aria-label="View source repository on GitHub">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
           </svg>
           <span>GitHub</span>
         </a>
       </div>
-    </div>
+    </aside>
 
-    <div class="meta-strip">
-      <div class="container meta-strip-inner">
-        <span class="status-dot-wrap" id="status-pill" role="status" aria-live="polite">
-          <span class="dot ok" aria-hidden="true"></span>
-          <span id="status-text">Verified 3-Node GCP Hadoop 3.3.6 Telemetry</span>
-        </span>
-        <span class="meta-sep" aria-hidden="true">·</span>
-        <span>Dataset: <strong>NA12878 (15.1 GB BAM + 8.4 MB .bai)</strong></span>
-        <span class="meta-sep" aria-hidden="true">·</span>
-        <span>Phase 1 Validated — <strong>Publication-Track Prototype</strong></span>
-      </div>
-    </div>
+    <!-- MOBILE DRAWER OVERLAY -->
+    <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
 
-    <nav class="tabs-bar" aria-label="Dashboard sections">
-      <div class="container tabs" role="tablist">
-        <button class="tab active" id="tab-btn-cluster" role="tab" aria-selected="true" aria-controls="tab-cluster" data-tab="cluster" tabindex="0">
-          Cluster &amp; MapReduce
-        </button>
-        <button class="tab" id="tab-btn-partitioning" role="tab" aria-selected="false" aria-controls="tab-partitioning" data-tab="partitioning" tabindex="-1">
-          Sampling &amp; Partitioning
-        </button>
-        <button class="tab" id="tab-btn-baseprofiler" role="tab" aria-selected="false" aria-controls="tab-baseprofiler" data-tab="baseprofiler" tabindex="-1">
-          Base Profiler &amp; Storage
-        </button>
-        <button class="tab" id="tab-btn-architecture" role="tab" aria-selected="false" aria-controls="tab-architecture" data-tab="architecture" tabindex="-1">
-          Research Gap &amp; Roadmap
-        </button>
-      </div>
-    </nav>
-  </header>
-
-  <main class="container main-content">
-    <!-- TAB 1: CLUSTER & MAPREDUCE -->
-    <section id="tab-cluster" class="panel active" role="tabpanel" aria-labelledby="tab-btn-cluster">
-      <div class="kpi-grid">
-        <article class="kpi-card accent-teal">
-          <div class="kpi-label">YARN Wall-Clock Speedup</div>
-          <div class="kpi-value" id="kpi-speedup">—</div>
-          <div class="kpi-sub" id="kpi-speedup-sub">—</div>
-        </article>
-        <article class="kpi-card accent-green">
-          <div class="kpi-label">samtools mpileup Match</div>
-          <div class="kpi-value positive" id="kpi-concordance">—</div>
-          <div class="kpi-sub" id="kpi-concordance-sub">—</div>
-        </article>
-        <article class="kpi-card">
-          <div class="kpi-label">Stage 1.3 Imbalance Drop</div>
-          <div class="kpi-value" id="kpi-imbalance">—</div>
-          <div class="kpi-sub" id="kpi-imbalance-sub">—</div>
-        </article>
-        <article class="kpi-card">
-          <div class="kpi-label">Parquet Snappy Compression</div>
-          <div class="kpi-value" id="kpi-snappy">—</div>
-          <div class="kpi-sub" id="kpi-snappy-sub">—</div>
-        </article>
-      </div>
-
-      <section class="card">
-        <div class="card-head">
+    <!-- MAIN FULL-WIDTH WORKSPACE -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Toggle navigation sidebar" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
           <div>
-            <h2>3-Node GCP Hadoop 3.3.6 Cluster</h2>
-            <p class="card-desc">Measured hardware profile from <code>nodes.tsv</code> and Stage 1.4 HLPT bucket distribution</p>
+            <h1 id="page-title">Cluster &amp; MapReduce Telemetry</h1>
+            <p class="page-sub" id="page-subtitle">Adaptive genomic partitioning &amp; exact BAM profiling verified on Apache Hadoop 3.3.6 YARN</p>
           </div>
-          <span class="pill pill-verified">Verified Hardware</span>
         </div>
-        <div class="grid-3" id="cluster-nodes"></div>
-      </section>
 
-      <div class="grid-2 grid-benchmark">
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2>A/B MapReduce Benchmark</h2>
-              <p class="card-desc">Static baseline (<code>p15s.sh</code>) vs. Adaptive + HLPT (<code>p15a.sh</code>)</p>
-            </div>
-            <span class="pill pill-verified">Real YARN Counters</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Metric</th>
-                  <th class="num">Static</th>
-                  <th class="num">Adaptive + HLPT</th>
-                  <th class="num">Measured Impact</th>
-                </tr>
-              </thead>
-              <tbody id="ab-tbody"></tbody>
-            </table>
-          </div>
-          <div class="callout">
-            <strong>Key Engineering Insight:</strong> An early 102-fragment LPT layout cut reducer CV from 40.1% to 6.1% but slowed Maps (267.52 s) due to repeated <code>samtools</code> spawns and BGZF re-decompression. Switching to contiguous prefix-sum slicing (<code>p15a.sh</code>) reduced Maps by <strong>16.08%</strong> and Reduces by <strong>20.70%</strong> for a verified <strong>1.1118x</strong> speedup.
-          </div>
-        </section>
+        <div class="topbar-right">
+          <nav class="section-jumps" id="section-jumps" aria-label="On this page"></nav>
+          <span class="status-pill" id="status-pill" role="status" aria-live="polite">
+            <span class="dot ok" aria-hidden="true"></span>
+            <span id="status-text">Verified Telemetry</span>
+          </span>
+        </div>
+      </header>
 
-        <section class="card card-chart">
-          <div class="card-head">
-            <div>
-              <h2>Maps, Reduces &amp; Makespan</h2>
-              <p class="card-desc">Static uniform slicing vs. Adaptive contiguous prefix-sum runs</p>
-            </div>
-            <span class="pill pill-verified">Measured YARN</span>
+      <main class="main-canvas">
+        <!-- TAB 1: CLUSTER & MAPREDUCE -->
+        <section id="tab-cluster" class="panel active" role="tabpanel" aria-labelledby="tab-btn-cluster">
+          <div class="kpi-grid" id="sec-kpis">
+            <article class="kpi-card accent-teal">
+              <div class="kpi-label">YARN Wall-Clock Speedup</div>
+              <div class="kpi-value" id="kpi-speedup">—</div>
+              <div class="kpi-sub" id="kpi-speedup-sub">—</div>
+            </article>
+            <article class="kpi-card accent-green">
+              <div class="kpi-label">samtools mpileup Match</div>
+              <div class="kpi-value positive" id="kpi-concordance">—</div>
+              <div class="kpi-sub" id="kpi-concordance-sub">—</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Stage 1.3 Imbalance Drop</div>
+              <div class="kpi-value" id="kpi-imbalance">—</div>
+              <div class="kpi-sub" id="kpi-imbalance-sub">—</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-label">Parquet Snappy Compression</div>
+              <div class="kpi-value" id="kpi-snappy">—</div>
+              <div class="kpi-sub" id="kpi-snappy-sub">—</div>
+            </article>
           </div>
-          <div class="chart-box">
-            <canvas id="mr-chart" role="img" aria-label="Grouped bar chart comparing Static and Adaptive MapReduce wall-clock makespan and slot times"></canvas>
-          </div>
-          <div class="mini-metrics" id="chart-mini-metrics">
-            <div class="mini-metric">
-              <span class="mini-k">Makespan Cut</span>
-              <strong id="mm-makespan">-10.06%</strong>
-            </div>
-            <div class="mini-metric">
-              <span class="mini-k">Map Slot Time</span>
-              <strong id="mm-maps">-16.08%</strong>
-            </div>
-            <div class="mini-metric">
-              <span class="mini-k">Reduce Slot Time</span>
-              <strong id="mm-reduces">-20.70%</strong>
-            </div>
-          </div>
-        </section>
-      </div>
 
-      <div class="grid-2">
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2>YARN Execution Replay</h2>
-              <p class="card-desc">Proportional timeline replay scaled to measured job wall clocks</p>
-            </div>
-            <span class="pill pill-interactive">Interactive</span>
-          </div>
-          <div class="replay-toolbar">
-            <div class="btn-group">
-              <button type="button" class="btn btn-secondary" id="btn-play-stat">Replay Static (139.70s)</button>
-              <button type="button" class="btn btn-primary" id="btn-play-adap">Replay Adaptive (125.65s)</button>
-            </div>
-            <div class="replay-telemetry">
-              <span>Clock <strong id="replay-clock">0.00 s</strong></span>
-              <span class="meta-sep">·</span>
-              <span>Reduce Sum <strong id="replay-red-sum">0 ms</strong></span>
-            </div>
-          </div>
-          <div class="slot-grid" id="replay-slots"></div>
-        </section>
-
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2>HDFS Reducer Output Distribution</h2>
-              <p class="card-desc">Output part sizes (<code>part-00000..03</code>) vs. input read CPU balance</p>
-            </div>
-            <span class="pill pill-verified">CPU vs. Bytes</span>
-          </div>
-          <div class="reducer-split">
-            <div>
-              <div class="col-title baseline-text" id="hdr-red-static">Static (SF 1.49, CV 57.9%)</div>
-              <div id="reducer-bytes-static"></div>
-            </div>
-            <div>
-              <div class="col-title adaptive-text" id="hdr-red-adap">Adaptive (20.7% Faster Reduce)</div>
-              <div id="reducer-bytes-adap"></div>
-            </div>
-          </div>
-          <div class="callout callout-amber">
-            <strong>Why does Adaptive <code>part-00003</code> emit <code>0.53 MiB</code>?</strong> <code>p15a.sh</code> balances <em>input read CPU load</em> using <code>samtools bedcov</code>. Mitochondrial <code>MT</code> carries ~1000x depth across only <code>16,569</code> bases—isolating <code>MT</code> to its own reducer cut Reduce CPU time by <strong>20.70%</strong> while producing a smaller output file.
-          </div>
-        </section>
-      </div>
-    </section>
-
-    <!-- TAB 2: SAMPLING & PARTITIONING -->
-    <section id="tab-partitioning" class="panel" role="tabpanel" aria-labelledby="tab-btn-partitioning">
-      <div class="grid-2">
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2>Stage 1.3 Chromosome Greedy LPT Balance</h2>
-              <p class="card-desc">6-mapper read distribution measured from <code>p13.sh</code> across 171.5M mapped reads</p>
-            </div>
-            <span class="pill pill-verified">p13.sh Output</span>
-          </div>
-          <div id="s13-bars"></div>
-          <div class="callout">
-            <strong>Load Balance Outcome:</strong> Straggler Factor dropped from <strong>4.5916 to 1.0090</strong> (<strong>78.0% reduction</strong>) and Imbalance dropped from <strong>459.1% to 1.2%</strong> (<strong>99.7% reduction</strong>).
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2>BAM Index Metadata Probe</h2>
-              <p class="card-desc">Top 5 chromosomes extracted via <code>samtools idxstats</code> in Stage 1.1</p>
-            </div>
-            <span class="pill pill-verified">p11.sh Probe</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Chrom</th>
-                  <th class="num">Length (bp)</th>
-                  <th class="num">Mapped Reads</th>
-                  <th class="num">Unmapped</th>
-                </tr>
-              </thead>
-              <tbody id="chrom-tbody"></tbody>
-            </table>
-          </div>
-          <div class="callout">
-            <code>samtools idxstats</code> inspects the <code>8.4 MB .bai</code> index in &lt;1 s, while Stage 1.1 builds a <code>327.0 MB</code> (2%) filtered sample (<code>samp.bam</code>) for lightweight Stage 1.2–1.5 cost estimation.
-          </div>
-        </section>
-      </div>
-
-      <div class="grid-2">
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2>Cochran Statistical Sample-Size Estimator</h2>
-              <p class="card-desc">Minimum reads per genomic stratum for bounded-error workload estimation</p>
-            </div>
-            <span class="pill pill-interactive">Interactive Formula</span>
-          </div>
-          <div class="controls-grid">
-            <div class="control-group">
-              <label for="sl-z">Confidence Level (Z)</label>
-              <select id="sl-z">
-                <option value="2.576" selected>99% Confidence (Z = 2.576)</option>
-                <option value="1.96">95% Confidence (Z = 1.960)</option>
-                <option value="1.645">90% Confidence (Z = 1.645)</option>
-              </select>
-            </div>
-            <div class="control-group">
-              <label for="sl-err">Margin of Error (e) <span class="ctrl-val" id="val-err">1.0%</span></label>
-              <input type="range" id="sl-err" min="0.005" max="0.05" step="0.005" value="0.01" />
-            </div>
-          </div>
-          <div class="callout" style="margin-top:16px">
-            <code>n₀ = Z² · p(1-p) / e²</code> → Required reads/stratum: <strong id="cochran-n0">—</strong> · Equivalent fraction across 200 chromosome strata (of 171.5M NA12878 reads): <strong id="cochran-pct">—</strong>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2>Stage 1.4 HLPT Heterogeneity Simulator</h2>
-              <p class="card-desc">Explore how capacity-weighted HLPT adapts when cluster VMs differ in speed</p>
-            </div>
-            <span class="pill pill-interactive">What-If Explorer</span>
-          </div>
-          <div class="controls-grid controls-3">
-            <div class="control-group">
-              <label for="sl-n1">Master <span class="ctrl-val" id="val-n1">1.0x</span></label>
-              <input type="range" id="sl-n1" min="0.5" max="3.0" step="0.1" value="1.0" />
-            </div>
-            <div class="control-group">
-              <label for="sl-n2">Slave 1 <span class="ctrl-val" id="val-n2">1.0x</span></label>
-              <input type="range" id="sl-n2" min="0.5" max="3.0" step="0.1" value="1.0" />
-            </div>
-            <div class="control-group">
-              <label for="sl-n3">Slave 2 <span class="ctrl-val" id="val-n3">1.0x</span></label>
-              <input type="range" id="sl-n3" min="0.5" max="3.0" step="0.1" value="1.0" />
-            </div>
-          </div>
-          <div class="callout" id="hlpt-whatif-out" style="margin-top:16px">—</div>
-        </section>
-      </div>
-    </section>
-
-    <!-- TAB 3: BASE PROFILER & STORAGE -->
-    <section id="tab-baseprofiler" class="panel" role="tabpanel" aria-labelledby="tab-btn-baseprofiler">
-      <div class="grid-2">
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2>Exact 18-Column Base Profile Schema</h2>
-              <p class="card-desc">Per-base genomic statistics emitted across 5,939,854 verified positions</p>
-            </div>
-            <span class="pill pill-verified">5.94M Verified Bases</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Column(s)</th>
-                  <th>Group</th>
-                  <th>Definition</th>
-                </tr>
-              </thead>
-              <tbody id="schema-tbody"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <div class="stack">
-          <section class="card">
+          <section class="card" id="sec-nodes">
             <div class="card-head">
               <div>
-                <h2>Columnar Storage Efficiency</h2>
-                <p class="card-desc">Stage 1.6 archive under <code>/genomic_output/phase1/repo/</code></p>
+                <h2>3-Node GCP Hadoop 3.3.6 Cluster</h2>
+                <p class="card-desc">Measured hardware profile from <code>nodes.tsv</code> and Stage 1.4 HLPT bucket assignments</p>
               </div>
-              <span class="pill pill-verified">p16.sh Output</span>
+              <span class="pill pill-verified">Verified Hardware</span>
             </div>
-            <div id="storage-bars"></div>
-            <div class="callout">
-              Written via chunked PyArrow <code>ParquetWriter(..., compression="snappy")</code> for low-memory columnar queries by downstream Phase 2 (<code>SeqClust</code>) and Phase 3 (<code>ContigClust</code>).
+            <div class="grid-3" id="cluster-nodes"></div>
+          </section>
+
+          <div class="grid-2 grid-benchmark" id="sec-benchmark">
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2>A/B MapReduce Benchmark</h2>
+                  <p class="card-desc">Static baseline (<code>p15s.sh</code>) vs. Adaptive + HLPT (<code>p15a.sh</code>)</p>
+                </div>
+                <span class="pill pill-verified">Real YARN Counters</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Metric</th>
+                      <th class="num">Static</th>
+                      <th class="num">Adaptive + HLPT</th>
+                      <th class="num">Measured Impact</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ab-tbody"></tbody>
+                </table>
+              </div>
+              <div class="callout">
+                <strong>Key Engineering Insight:</strong> An early 102-fragment LPT layout cut reducer CV from 40.1% to 6.1% but slowed Maps (267.52 s) due to repeated <code>samtools</code> spawns and BGZF re-decompression. Switching to contiguous prefix-sum slicing (<code>p15a.sh</code>) reduced Maps by <strong>16.08%</strong> and Reduces by <strong>20.70%</strong> for a verified <strong>1.1118x</strong> speedup.
+              </div>
+            </section>
+
+            <section class="card card-chart">
+              <div class="card-head">
+                <div>
+                  <h2>Maps, Reduces &amp; Makespan</h2>
+                  <p class="card-desc">Hover bars to inspect exact Static vs. Adaptive deltas</p>
+                </div>
+                <span class="pill pill-verified">Measured YARN</span>
+              </div>
+              <div class="chart-box">
+                <canvas id="mr-chart" role="img" aria-label="Grouped bar chart comparing Static and Adaptive MapReduce wall-clock makespan and slot times"></canvas>
+                <div class="chart-tooltip" id="mr-tooltip" role="tooltip" hidden></div>
+              </div>
+              <div class="mini-metrics">
+                <div class="mini-metric">
+                  <span class="mini-k">Makespan Cut</span>
+                  <strong id="mm-makespan">-10.06%</strong>
+                </div>
+                <div class="mini-metric">
+                  <span class="mini-k">Map Slot Time</span>
+                  <strong id="mm-maps">-16.08%</strong>
+                </div>
+                <div class="mini-metric">
+                  <span class="mini-k">Reduce Slot Time</span>
+                  <strong id="mm-reduces">-20.70%</strong>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="grid-2" id="sec-replay">
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2>YARN Execution Replay</h2>
+                  <p class="card-desc">60fps timeline replay scaled to real measured job wall clocks</p>
+                </div>
+                <span class="pill pill-interactive" id="replay-state-pill">Ready</span>
+              </div>
+              <div class="replay-toolbar">
+                <div class="btn-group">
+                  <button type="button" class="btn btn-secondary" id="btn-play-stat">Replay Static (139.70s)</button>
+                  <button type="button" class="btn btn-accent" id="btn-play-adap">Replay Adaptive (125.65s)</button>
+                  <button type="button" class="btn btn-secondary" id="btn-play-race">Compare Race</button>
+                </div>
+                <div class="replay-telemetry">
+                  <span>Clock <strong id="replay-clock">0.00 s</strong></span>
+                  <span class="meta-sep">·</span>
+                  <span>Reduce Sum <strong id="replay-red-sum">0 ms</strong></span>
+                </div>
+              </div>
+              <div class="race-banner" id="race-banner" hidden></div>
+              <div class="slot-grid" id="replay-slots"></div>
+            </section>
+
+            <section class="card" id="sec-reducers">
+              <div class="card-head">
+                <div>
+                  <h2>HDFS Reducer Output Distribution</h2>
+                  <p class="card-desc">Output part sizes (<code>part-00000..03</code>) vs. input read CPU balance</p>
+                </div>
+                <span class="pill pill-verified">CPU vs. Bytes</span>
+              </div>
+              <div class="reducer-split">
+                <div>
+                  <div class="col-title baseline-text" id="hdr-red-static">Static (SF 1.49, CV 57.9%)</div>
+                  <div id="reducer-bytes-static"></div>
+                </div>
+                <div>
+                  <div class="col-title adaptive-text" id="hdr-red-adap">Adaptive (20.7% Faster Reduce)</div>
+                  <div id="reducer-bytes-adap"></div>
+                </div>
+              </div>
+              <div class="callout callout-amber">
+                <strong>Why does Adaptive <code>part-00003</code> emit <code>0.53 MiB</code>?</strong> <code>p15a.sh</code> balances <em>input read CPU load</em> using <code>samtools bedcov</code>. Mitochondrial <code>MT</code> carries ~1000x depth across only <code>16,569</code> bases—isolating <code>MT</code> to its own reducer cut Reduce CPU time by <strong>20.70%</strong> while producing a smaller output file.
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- TAB 2: SAMPLING & PARTITIONING -->
+        <section id="tab-partitioning" class="panel" role="tabpanel" aria-labelledby="tab-btn-partitioning">
+          <div class="grid-2" id="sec-lpt">
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Stage 1.3 Chromosome Greedy LPT Balance</h2>
+                  <p class="card-desc">6-mapper read distribution measured from <code>p13.sh</code> across 171.5M mapped reads</p>
+                </div>
+                <span class="pill pill-verified">p13.sh Output</span>
+              </div>
+              <div id="s13-bars"></div>
+              <div class="callout">
+                <strong>Load Balance Outcome:</strong> Straggler Factor dropped from <strong>4.5916 to 1.0090</strong> (<strong>78.0% reduction</strong>) and Imbalance dropped from <strong>459.1% to 1.2%</strong> (<strong>99.7% reduction</strong>).
+              </div>
+            </section>
+
+            <section class="card" id="sec-idxstats">
+              <div class="card-head">
+                <div>
+                  <h2>BAM Index Metadata Probe</h2>
+                  <p class="card-desc">Top 5 chromosomes extracted via <code>samtools idxstats</code> in Stage 1.1</p>
+                </div>
+                <span class="pill pill-verified">p11.sh Probe</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Chrom</th>
+                      <th class="num">Length (bp)</th>
+                      <th class="num">Mapped Reads</th>
+                      <th class="num">Unmapped</th>
+                    </tr>
+                  </thead>
+                  <tbody id="chrom-tbody"></tbody>
+                </table>
+              </div>
+              <div class="callout">
+                <code>samtools idxstats</code> inspects the <code>8.4 MB .bai</code> index in &lt;1 s, while Stage 1.1 builds a <code>327.0 MB</code> (2%) filtered sample (<code>samp.bam</code>) for lightweight Stage 1.2–1.5 cost estimation.
+              </div>
+            </section>
+          </div>
+
+          <div class="grid-2" id="sec-calculators">
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Cochran Statistical Sample-Size Estimator</h2>
+                  <p class="card-desc">Minimum reads per genomic stratum for bounded-error workload estimation</p>
+                </div>
+                <span class="pill pill-interactive">Interactive Formula</span>
+              </div>
+              <div class="controls-grid">
+                <div class="control-group">
+                  <label for="sl-z">Confidence Level (Z)</label>
+                  <select id="sl-z">
+                    <option value="2.576" selected>99% Confidence (Z = 2.576)</option>
+                    <option value="1.96">95% Confidence (Z = 1.960)</option>
+                    <option value="1.645">90% Confidence (Z = 1.645)</option>
+                  </select>
+                </div>
+                <div class="control-group">
+                  <label for="sl-err">Margin of Error (e) <span class="ctrl-val" id="val-err">1.0%</span></label>
+                  <input type="range" id="sl-err" min="0.005" max="0.05" step="0.005" value="0.01" />
+                </div>
+              </div>
+              <div class="callout" style="margin-top:16px">
+                <code>n₀ = Z² · p(1-p) / e²</code> → Required reads/stratum: <strong id="cochran-n0">—</strong> · Equivalent fraction across 200 chromosome strata (of 171.5M NA12878 reads): <strong id="cochran-pct">—</strong>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Stage 1.4 HLPT Heterogeneity Simulator</h2>
+                  <p class="card-desc">Explore how capacity-weighted HLPT adapts when cluster VMs differ in speed</p>
+                </div>
+                <span class="pill pill-interactive">What-If Explorer</span>
+              </div>
+              <div class="controls-grid controls-3">
+                <div class="control-group">
+                  <label for="sl-n1">Master <span class="ctrl-val" id="val-n1">1.0x</span></label>
+                  <input type="range" id="sl-n1" min="0.5" max="3.0" step="0.1" value="1.0" />
+                </div>
+                <div class="control-group">
+                  <label for="sl-n2">Slave 1 <span class="ctrl-val" id="val-n2">1.0x</span></label>
+                  <input type="range" id="sl-n2" min="0.5" max="3.0" step="0.1" value="1.0" />
+                </div>
+                <div class="control-group">
+                  <label for="sl-n3">Slave 2 <span class="ctrl-val" id="val-n3">1.0x</span></label>
+                  <input type="range" id="sl-n3" min="0.5" max="3.0" step="0.1" value="1.0" />
+                </div>
+              </div>
+              <div class="callout" id="hlpt-whatif-out" style="margin-top:16px">—</div>
+            </section>
+          </div>
+        </section>
+
+        <!-- TAB 3: BASE PROFILER & STORAGE -->
+        <section id="tab-baseprofiler" class="panel" role="tabpanel" aria-labelledby="tab-btn-baseprofiler">
+          <div class="grid-2" id="sec-schema">
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Exact 18-Column Base Profile Schema</h2>
+                  <p class="card-desc">Per-base genomic statistics emitted across 5,939,854 verified positions</p>
+                </div>
+                <span class="pill pill-verified">5.94M Verified Bases</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Column(s)</th>
+                      <th>Group</th>
+                      <th>Definition</th>
+                    </tr>
+                  </thead>
+                  <tbody id="schema-tbody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <div class="stack" id="sec-storage">
+              <section class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>Columnar Storage Efficiency</h2>
+                    <p class="card-desc">Stage 1.6 archive under <code>/genomic_output/phase1/repo/</code></p>
+                  </div>
+                  <span class="pill pill-verified">p16.sh Output</span>
+                </div>
+                <div id="storage-bars"></div>
+                <div class="callout">
+                  Written via chunked PyArrow <code>ParquetWriter(..., compression="snappy")</code> for low-memory columnar queries by downstream Phase 2 (<code>SeqClust</code>) and Phase 3 (<code>ContigClust</code>).
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>Integrated Base-Quality (JP) Discretizer</h2>
+                    <p class="card-desc">Combines base sequencing quality and read mapping quality into 4 bins</p>
+                  </div>
+                  <span class="pill pill-interactive">Interactive Calculator</span>
+                </div>
+                <div class="controls-grid">
+                  <div class="control-group">
+                    <label for="sl-sq">Base seqQual <span class="ctrl-val" id="val-sq">35</span></label>
+                    <input type="range" id="sl-sq" min="0" max="41" value="35" />
+                  </div>
+                  <div class="control-group">
+                    <label for="sl-mq">Read mapQual <span class="ctrl-val" id="val-mq">37</span></label>
+                    <input type="range" id="sl-mq" min="0" max="60" value="37" />
+                  </div>
+                </div>
+                <div class="callout" id="jp-out" style="margin-top:16px">—</div>
+              </section>
+            </div>
+          </div>
+
+          <section class="card" id="sec-windows">
+            <div class="card-head">
+              <div>
+                <h2>10-kb Genomic Window Analytics Viewer</h2>
+                <p class="card-desc">Hover to inspect per-window mean read depth and GC% from <code>window_analytics_10kb.tsv</code></p>
+              </div>
+              <div class="viewer-controls">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-demo-tsv">Preview Benchmark Profile</button>
+                <label for="chrom-select" class="sr-only">Filter chromosome</label>
+                <select id="chrom-select" class="select-compact">
+                  <option value="ALL">Awaiting TSV Upload...</option>
+                </select>
+                <span class="pill pill-verified" id="window-source-pill">Browser TSV Parser</span>
+              </div>
+            </div>
+            <div class="chart-box chart-box-wide">
+              <canvas id="window-canvas" role="img" aria-label="Dual-axis line chart showing 10-kb genomic window mean depth and GC percentage"></canvas>
+              <div class="chart-tooltip" id="win-tooltip" role="tooltip" hidden></div>
+            </div>
+          </section>
+        </section>
+
+        <!-- TAB 4: RESEARCH GAP & ROADMAP -->
+        <section id="tab-architecture" class="panel" role="tabpanel" aria-labelledby="tab-btn-architecture">
+          <section class="card research-banner" id="sec-motivation">
+            <div class="research-banner-grid">
+              <div>
+                <span class="eyebrow">Final Year Group Research Project</span>
+                <h2>From Literature Gap to Validated Prototype &amp; Publication</h2>
+                <p>
+                  Existing distributed NGS coverage systems face a clear systems trade-off: static coordinate partitioning creates severe stragglers on high-depth hotspots (e.g., mitochondrial DNA and CNV regions), while naive fine-grained splitting explodes process-spawn and BGZF decompression overhead. <strong>GenoBalance</strong> is our group's experimental prototype proving that lightweight sampling, contiguous prefix-sum partitioning, and heterogeneity-aware scheduling eliminate reducer bottlenecks while preserving 100% base-level exactness—establishing the empirical foundation for our target research publication.
+                </p>
+              </div>
+              <div class="milestone-list">
+                <div class="milestone done">
+                  <span class="m-badge">Done</span>
+                  <div><strong>Gap Synthesis &amp; Problem Formulation</strong><span>Cross-domain literature review of distributed NGS profiling, sampling &amp; YARN scheduling</span></div>
+                </div>
+                <div class="milestone done">
+                  <span class="m-badge">Done</span>
+                  <div><strong>Phase 1 Prototype &amp; GCP Validation</strong><span>1.1118x speedup, -20.7% reduce slot time, 100% samtools concordance on 15.1 GB NA12878</span></div>
+                </div>
+                <div class="milestone next">
+                  <span class="m-badge">Next</span>
+                  <div><strong>Phases 2–3 &amp; Manuscript Submission</strong><span>Extend Parquet repository to SeqClust / ContigClust and finalize publication benchmarks</span></div>
+                </div>
+              </div>
             </div>
           </section>
 
-          <section class="card">
-            <div class="card-head">
-              <div>
-                <h2>Integrated Base-Quality (JP) Discretizer</h2>
-                <p class="card-desc">Combines base sequencing quality and read mapping quality into 4 bins</p>
+          <div class="grid-2" id="sec-pipeline">
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2>End-to-End Phase 1 Prototype Pipeline</h2>
+                  <p class="card-desc">Modular C, Java, Python, and Bash workflow executed on Hadoop 3.3.6</p>
+                </div>
+                <span class="pill pill-verified">Implemented</span>
               </div>
-              <span class="pill pill-interactive">Interactive Calculator</span>
-            </div>
-            <div class="controls-grid">
-              <div class="control-group">
-                <label for="sl-sq">Base seqQual <span class="ctrl-val" id="val-sq">35</span></label>
-                <input type="range" id="sl-sq" min="0" max="41" value="35" />
+              <ol class="pipeline-list">
+                <li><span class="step-num">0</span><div><strong>Parallel Data Ingestion (<code>dl.sh</code>):</strong> Streams 15.1 GB NA12878 BAM + 8.4 MB <code>.bai</code> from 1000 Genomes AWS S3 via 16-connection <code>aria2c</code> into HDFS <code>/genomic_input/</code>.</div></li>
+                <li><span class="step-num">1.1</span><div><strong>Index Probe &amp; Sampling (<code>p11.sh</code>):</strong> Runs <code>idxstats</code> + 2% filtered <code>samp.bam</code> and extracts normalized per-chromosome workload features.</div></li>
+                <li><span class="step-num">1.2</span><div><strong>ML Workload Modeling (<code>p12.sh</code>):</strong> Trains a 100-tree Random Forest cost regressor (5-fold CV) generating <code>cost_pred.tsv</code>.</div></li>
+                <li><span class="step-num">1.3</span><div><strong>Chromosome LPT Partitioner (<code>p13.sh</code>):</strong> Packs 171.5M reads across 6 mappers, lowering imbalance from <code>459.1%</code> to <code>1.2%</code>.</div></li>
+                <li><span class="step-num">1.4</span><div><strong>HLPT Node Scheduler (<code>p14.sh</code>):</strong> Profiles cluster node vCPU/RAM and builds a capacity-weighted execution schedule.</div></li>
+                <li><span class="step-num">1.5</span><div><strong>Distributed Base Profiler MR (<code>p15s/p15a</code>):</strong> Compiled C Mapper + open-addressed Combiner + custom Java <code>BucketPartitioner</code> + Python Reducer on YARN (<code>1.1118x</code> speedup).</div></li>
+                <li><span class="step-num">1.6</span><div><strong>Verification &amp; Columnar Repo (<code>p16.sh</code>):</strong> Streaming SHA-256 + <code>samtools mpileup</code> 100% concordance + <code>41.93 MB</code> Snappy Parquet archive.</div></li>
+              </ol>
+            </section>
+
+            <section class="card" id="sec-gap-matrix">
+              <div class="card-head">
+                <div>
+                  <h2>Cross-Literature Gap Matrix</h2>
+                  <p class="card-desc">How GenoBalance bridges limitations across four prior research areas</p>
+                </div>
+                <span class="pill pill-verified">Multi-Study Synthesis</span>
               </div>
-              <div class="control-group">
-                <label for="sl-mq">Read mapQual <span class="ctrl-val" id="val-mq">37</span></label>
-                <input type="range" id="sl-mq" min="0" max="60" value="37" />
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Research Domain</th>
+                      <th>Limitation in Prior Work</th>
+                      <th>GenoBalance Prototype Contribution</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>Distributed MapReduce NGS Profiling</strong></td>
+                      <td>Fixed uniform coordinate slicing leaves sparse regions under-utilized while high-depth hotspots bottleneck reducers.</td>
+                      <td>Replaces static slicing with sampling-guided contiguous prefix-sum intervals while preserving exact 18-column base profiles.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Statistical Workload Estimation</strong></td>
+                      <td>Full-file pre-scans incur prohibitive I/O overhead on multi-gigabyte whole-genome BAM alignments.</td>
+                      <td>Combines <code>.bai</code> index metadata with bounded-error lightweight sampling to estimate read-depth skew prior to MapReduce.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>ML &amp; Locality-Aware Partitioning</strong></td>
+                      <td>Fine-grained non-contiguous splits trigger excessive <code>samtools</code> spawns and repeated BGZF decompression.</td>
+                      <td>Maintains contiguous genomic blocks per worker with exact boundary clipping (zero double-counting), cutting Map CPU by 16.08%.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Heterogeneous YARN Scheduling &amp; Storage</strong></td>
+                      <td>Homogeneous schedulers ignore unequal node speeds, and raw text TSV outputs inflate HDFS storage for downstream phases.</td>
+                      <td>Integrates capacity-weighted HLPT planning and chunked Snappy Parquet storage (7.06x compression) ready for Phases 2 &amp; 3.</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
-            </div>
-            <div class="callout" id="jp-out" style="margin-top:16px">—</div>
-          </section>
-        </div>
-      </div>
-
-      <section class="card">
-        <div class="card-head">
-          <div>
-            <h2>10-kb Genomic Window Analytics Viewer</h2>
-            <p class="card-desc">Inspect per-window mean read depth and GC% directly from <code>window_analytics_10kb.tsv</code></p>
-          </div>
-          <div class="viewer-controls">
-            <label for="chrom-select" class="sr-only">Filter chromosome</label>
-            <select id="chrom-select" class="select-compact">
-              <option value="ALL">Awaiting TSV Upload...</option>
-            </select>
-            <span class="pill pill-verified">Browser TSV Parser</span>
-          </div>
-        </div>
-        <div class="chart-box chart-box-wide">
-          <canvas id="window-canvas" role="img" aria-label="Dual-axis line chart showing 10-kb genomic window mean depth and GC percentage"></canvas>
-        </div>
-      </section>
-    </section>
-
-    <!-- TAB 4: RESEARCH GAP & ROADMAP -->
-    <section id="tab-architecture" class="panel" role="tabpanel" aria-labelledby="tab-btn-architecture">
-      <section class="card research-banner">
-        <div class="research-banner-grid">
-          <div>
-            <span class="eyebrow">Final Year Group Research Project</span>
-            <h2>From Literature Gap to Validated Prototype &amp; Publication</h2>
-            <p>
-              Existing distributed NGS coverage systems face a clear systems trade-off: static coordinate partitioning creates severe stragglers on high-depth hotspots (e.g., mitochondrial DNA and CNV regions), while naive fine-grained splitting explodes process-spawn and BGZF decompression overhead. <strong>GenoBalance</strong> is our group's experimental prototype proving that lightweight sampling, contiguous prefix-sum partitioning, and heterogeneity-aware scheduling eliminate reducer bottlenecks while preserving 100% base-level exactness—establishing the empirical foundation for our target research publication.
-            </p>
-          </div>
-          <div class="milestone-list">
-            <div class="milestone done">
-              <span class="m-badge">Done</span>
-              <div><strong>Gap Synthesis &amp; Problem Formulation</strong><span>Cross-domain literature review of distributed NGS profiling, sampling &amp; YARN scheduling</span></div>
-            </div>
-            <div class="milestone done">
-              <span class="m-badge">Done</span>
-              <div><strong>Phase 1 Prototype &amp; GCP Validation</strong><span>1.1118x speedup, -20.7% reduce slot time, 100% samtools concordance on 15.1 GB NA12878</span></div>
-            </div>
-            <div class="milestone next">
-              <span class="m-badge">Next</span>
-              <div><strong>Phases 2–3 &amp; Manuscript Submission</strong><span>Extend Parquet repository to SeqClust / ContigClust and finalize publication benchmarks</span></div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <div class="grid-2">
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2>End-to-End Phase 1 Prototype Pipeline</h2>
-              <p class="card-desc">Modular C, Java, Python, and Bash workflow executed on Hadoop 3.3.6</p>
-            </div>
-            <span class="pill pill-verified">Implemented</span>
-          </div>
-          <ol class="pipeline-list">
-            <li><span class="step-num">0</span><div><strong>Parallel Data Ingestion (<code>dl.sh</code>):</strong> Streams 15.1 GB NA12878 BAM + 8.4 MB <code>.bai</code> from 1000 Genomes AWS S3 via 16-connection <code>aria2c</code> into HDFS <code>/genomic_input/</code>.</div></li>
-            <li><span class="step-num">1.1</span><div><strong>Index Probe &amp; Sampling (<code>p11.sh</code>):</strong> Runs <code>idxstats</code> + 2% filtered <code>samp.bam</code> and extracts normalized per-chromosome workload features.</div></li>
-            <li><span class="step-num">1.2</span><div><strong>ML Workload Modeling (<code>p12.sh</code>):</strong> Trains a 100-tree Random Forest cost regressor (5-fold CV) generating <code>cost_pred.tsv</code>.</div></li>
-            <li><span class="step-num">1.3</span><div><strong>Chromosome LPT Partitioner (<code>p13.sh</code>):</strong> Packs 171.5M reads across 6 mappers, lowering imbalance from <code>459.1%</code> to <code>1.2%</code>.</div></li>
-            <li><span class="step-num">1.4</span><div><strong>HLPT Node Scheduler (<code>p14.sh</code>):</strong> Profiles cluster node vCPU/RAM and builds a capacity-weighted execution schedule.</div></li>
-            <li><span class="step-num">1.5</span><div><strong>Distributed Base Profiler MR (<code>p15s/p15a</code>):</strong> Compiled C Mapper + open-addressed Combiner + custom Java <code>BucketPartitioner</code> + Python Reducer on YARN (<code>1.1118x</code> speedup).</div></li>
-            <li><span class="step-num">1.6</span><div><strong>Verification &amp; Columnar Repo (<code>p16.sh</code>):</strong> Streaming SHA-256 + <code>samtools mpileup</code> 100% concordance + <code>41.93 MB</code> Snappy Parquet archive.</div></li>
-          </ol>
-        </section>
-
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2>Cross-Literature Gap Matrix</h2>
-              <p class="card-desc">How GenoBalance bridges limitations across four prior research areas</p>
-            </div>
-            <span class="pill pill-verified">Multi-Study Synthesis</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Research Domain</th>
-                  <th>Limitation in Prior Work</th>
-                  <th>GenoBalance Prototype Contribution</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><strong>Distributed MapReduce NGS Profiling</strong></td>
-                  <td>Fixed uniform coordinate slicing leaves sparse regions under-utilized while high-depth hotspots bottleneck reducers.</td>
-                  <td>Replaces static slicing with sampling-guided contiguous prefix-sum intervals while preserving exact 18-column base profiles.</td>
-                </tr>
-                <tr>
-                  <td><strong>Statistical Workload Estimation</strong></td>
-                  <td>Full-file pre-scans incur prohibitive I/O overhead on multi-gigabyte whole-genome BAM alignments.</td>
-                  <td>Combines <code>.bai</code> index metadata with bounded-error lightweight sampling to estimate read-depth skew prior to MapReduce.</td>
-                </tr>
-                <tr>
-                  <td><strong>ML &amp; Locality-Aware Partitioning</strong></td>
-                  <td>Fine-grained non-contiguous splits trigger excessive <code>samtools</code> spawns and repeated BGZF decompression.</td>
-                  <td>Maintains contiguous genomic blocks per worker with exact boundary clipping (zero double-counting), cutting Map CPU by 16.08%.</td>
-                </tr>
-                <tr>
-                  <td><strong>Heterogeneous YARN Scheduling &amp; Storage</strong></td>
-                  <td>Homogeneous schedulers ignore unequal node speeds, and raw text TSV outputs inflate HDFS storage for downstream phases.</td>
-                  <td>Integrates capacity-weighted HLPT planning and chunked Snappy Parquet storage (7.06x compression) ready for Phases 2 &amp; 3.</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="callout">
-            <strong>Next Phases Toward Publication:</strong> Phase 2 (<code>SeqClust</code> multi-sample pattern clustering) and Phase 3 (<code>ContigClust</code> feature segmentation) will consume <code>base_profiler_exact.parquet</code> directly, followed by heterogeneous multi-node scaling benchmarks for manuscript submission.
+              <div class="callout">
+                <strong>Next Phases Toward Publication:</strong> Phase 2 (<code>SeqClust</code> multi-sample pattern clustering) and Phase 3 (<code>ContigClust</code> feature segmentation) will consume <code>base_profiler_exact.parquet</code> directly, followed by heterogeneous multi-node scaling benchmarks for manuscript submission.
+              </div>
+            </section>
           </div>
         </section>
-      </div>
-    </section>
-  </main>
+      </main>
 
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <span><strong>GenoBalance</strong> · Final Year Group Research Project · Verified on GCP Apache Hadoop 3.3.6 YARN</span>
-      <a class="footer-github" href="https://github.com/Anas7271/adaptive-genomic-bam-hadoop" target="_blank" rel="noopener noreferrer" aria-label="View source repository on GitHub">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
-        </svg>
-        <span>GitHub</span>
-      </a>
+      <footer class="site-footer">
+        <span><strong>GenoBalance</strong> · Final Year Group Research Project · Verified on GCP Apache Hadoop 3.3.6 YARN</span>
+        <a class="footer-github" href="https://github.com/Anas7271/adaptive-genomic-bam-hadoop" target="_blank" rel="noopener noreferrer" aria-label="View source repository on GitHub">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+      </footer>
     </div>
-  </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="assets/app.js"></script>
 </body>
