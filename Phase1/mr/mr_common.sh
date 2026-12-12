@@ -5,12 +5,13 @@
 MR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REAL_HOME="$HOME"
 HADOOP_HOME_DIR="${HADOOP_HOME:-$REAL_HOME/hadoop}"
-BAM="$REAL_HOME/genomic_data/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam"
-BAI="${BAM}.bai"
-LOC="$REAL_HOME/genomic_data/p1out"
-META="$LOC/mr_meta"
-HDFS_P1="/genomic_output/phase1"
-HDFS_META="$HDFS_P1/mr_meta"
+BAM="${BAM:-$REAL_HOME/genomic_data/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam}"
+BAI="${BAI:-${BAM}.bai}"
+LOC="${LOC:-$REAL_HOME/genomic_data/p1out}"
+META="${META:-$LOC/mr_meta}"
+HDFS_P1="${HDFS_P1:-/genomic_output/phase1}"
+HDFS_META="${HDFS_META:-$HDFS_P1/mr_meta}"
+SLAVES="${SLAVES:-hadoop-slave1 hadoop-slave2}"
 N_MAPS="${N_MAPS:-8}"
 N_REDS="${N_REDS:-4}"
 SAMPLE_ID="${SAMPLE_ID:-NA12878}"
@@ -18,7 +19,11 @@ SAMPLE_ID="${SAMPLE_ID:-NA12878}"
 check_tools_and_sync_slaves() {
   echo ""
   echo "[1/5] Checking tools & BAM sync across cluster..."
-  STREAMING_JAR=$(ls "$HADOOP_HOME_DIR"/share/hadoop/tools/lib/hadoop-streaming-*.jar 2>/dev/null | head -1)
+  local -a streaming_jars=("$HADOOP_HOME_DIR"/share/hadoop/tools/lib/hadoop-streaming-*.jar)
+  STREAMING_JAR=""
+  if [ ${#streaming_jars[@]} -gt 0 ] && [ -e "${streaming_jars[0]}" ]; then
+    STREAMING_JAR="${streaming_jars[0]}"
+  fi
   if [ -z "$STREAMING_JAR" ]; then
     echo "ERROR: hadoop-streaming jar not found in $HADOOP_HOME_DIR/share/hadoop/tools/lib/"
     exit 1
@@ -35,8 +40,9 @@ check_tools_and_sync_slaves() {
   master_bai_sz=$(stat -c%s "$BAI")
 
   hdfs dfs -get -f "$HDFS_P1/samp.bam" "$LOC/samp.bam" 2>/dev/null || true
+  hdfs dfs -get -f "$HDFS_P1/samp.bam.bai" "$LOC/samp.bam.bai" 2>/dev/null || true
   hdfs dfs -get -f "$HDFS_P1/nodes.tsv" "$LOC/nodes.tsv" 2>/dev/null || true
-  if [ -f "$LOC/samp.bam" ] && [ ! -f "$LOC/samp.bam.bai" ]; then
+  if [ -f "$LOC/samp.bam" ] && { [ ! -f "$LOC/samp.bam.bai" ] || [ "$LOC/samp.bam" -nt "$LOC/samp.bam.bai" ]; }; then
     samtools index "$LOC/samp.bam"
   fi
 
@@ -45,16 +51,20 @@ check_tools_and_sync_slaves() {
   command -v javac >/dev/null 2>&1 || \
     (sudo apt-get update -qq && sudo apt-get install -y -qq openjdk-11-jdk)
 
-  local host slv_bam_sz slv_bai_sz
-  for host in hadoop-slave1 hadoop-slave2; do
+  local host slv_bam_sz slv_bai_sz bam_dir
+  local -a slave_list
+  read -r -a slave_list <<< "$SLAVES"
+  bam_dir="$(dirname "$BAM")"
+  for host in "${slave_list[@]}"; do
+    [ -n "$host" ] || continue
     ssh -o StrictHostKeyChecking=no "$host" \
       "command -v samtools >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq samtools)"
-    ssh -o StrictHostKeyChecking=no "$host" "mkdir -p '$REAL_HOME/genomic_data'"
+    ssh -o StrictHostKeyChecking=no "$host" "mkdir -p '$bam_dir'"
     slv_bam_sz=$(ssh -o StrictHostKeyChecking=no "$host" "stat -c%s '$BAM' 2>/dev/null || echo 0")
     if [ "$slv_bam_sz" != "$master_bam_sz" ]; then
       echo "  Syncing BAM+BAI to $host..."
-      scp -o StrictHostKeyChecking=no "$BAI" "$host:$BAI"
       scp -o StrictHostKeyChecking=no "$BAM" "$host:$BAM"
+      scp -o StrictHostKeyChecking=no "$BAI" "$host:$BAI"
     else
       echo "  $host BAM synced."
       slv_bai_sz=$(ssh -o StrictHostKeyChecking=no "$host" "stat -c%s '$BAI' 2>/dev/null || echo 0")
@@ -150,7 +160,10 @@ run_samaddar_mr() {
     --metrics "$kind" \
     --meta "$META" \
     --wall "$wall_sec" \
-    --mode "$mode"
+    --mode "$mode" \
+    --nmaps "$N_MAPS" \
+    --nreds "$N_REDS" \
+    --sample "$SAMPLE_ID"
 
   hdfs dfs -put -f "$META/$own_timing" "$HDFS_META/$own_timing"
   hdfs dfs -put -f "$META/parts_${kind}.txt" "$HDFS_META/parts_${kind}.txt"

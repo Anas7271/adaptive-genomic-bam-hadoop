@@ -20,6 +20,11 @@ import os
 import re
 import statistics
 import subprocess
+import sys
+
+
+ENSEMBL_TO_UCSC = {"MT": "chrM"}
+UCSC_TO_ENSEMBL = {"chrM": "MT"}
 
 
 def load_chrom_lengths(loc, bam):
@@ -39,20 +44,45 @@ def load_chrom_lengths(loc, bam):
     return chrom_len
 
 
+def resolve_contig(chrom_len, name):
+    """Resolve Ensembl ('1', '20', '22', 'MT') or UCSC ('chr1', 'chr20', 'chr22', 'chrM') contig names."""
+    if name in chrom_len:
+        return name
+    if name in ENSEMBL_TO_UCSC and ENSEMBL_TO_UCSC[name] in chrom_len:
+        return ENSEMBL_TO_UCSC[name]
+    if name in UCSC_TO_ENSEMBL and UCSC_TO_ENSEMBL[name] in chrom_len:
+        return UCSC_TO_ENSEMBL[name]
+    if name.startswith("chr"):
+        alt = name[3:]
+        if alt in chrom_len:
+            return alt
+    else:
+        alt = f"chr{name}"
+        if alt in chrom_len:
+            return alt
+    return None
+
+
 def build_targets(mode, chrom_len, meta):
     """Resolve target genomic intervals for `bench` or single-chromosome mode."""
     if mode == "bench":
+        c1 = resolve_contig(chrom_len, "1") or "1"
+        c20 = resolve_contig(chrom_len, "20") or "20"
+        c22 = resolve_contig(chrom_len, "22") or "22"
+        cmt = resolve_contig(chrom_len, "MT") or ("chrM" if c1.startswith("chr") else "MT")
         targets = [
-            ("1", 2000000, 3500000),
-            ("1", 121000000, 124000000),
-            ("20", 1000000, 3500000),
-            ("22", 16000000, 18500000),
-            ("MT", 1, chrom_len.get("MT", 16569)),
+            (c1, 2000000, 3500000),
+            (c1, 121000000, 124000000),
+            (c20, 1000000, 3500000),
+            (c22, 16000000, 18500000),
+            (cmt, 1, chrom_len.get(cmt, 16569)),
         ]
-    elif mode in chrom_len:
-        targets = [(mode, 1, chrom_len[mode])]
     else:
-        raise SystemExit(f"Unknown mode: {mode}")
+        resolved = resolve_contig(chrom_len, mode)
+        if resolved is not None:
+            targets = [(resolved, 1, chrom_len[resolved])]
+        else:
+            raise SystemExit(f"Unknown mode: {mode}")
 
     with open(os.path.join(meta, "targets.bed"), "w", encoding="utf-8", newline="\n") as f:
         f.writelines(f"{c}\t{s - 1}\t{e}\n" for c, s, e in targets)
@@ -63,30 +93,42 @@ def build_targets(mode, chrom_len, meta):
 
 def slice_uniform(regions, k_parts):
     """Uniform genomic coordinate slicing baseline (Samaddar Alg 2)."""
+    if k_parts <= 0:
+        raise ValueError("k_parts must be >= 1")
     total_bp = sum(e - s + 1 for _, s, e in regions)
     target_bp = total_bp / k_parts
     buckets = [[] for _ in range(k_parts)]
     rem = list(regions)
     idx = 0
     for b in range(k_parts):
-        need = target_bp if b < k_parts - 1 else 10**12
+        if b == k_parts - 1:
+            while idx < len(rem):
+                buckets[b].append(rem[idx])
+                idx += 1
+            break
+        need = target_bp
         while idx < len(rem) and need > 0:
             c, s, e = rem[idx]
             avail = e - s + 1
-            if avail <= need or b == k_parts - 1:
+            if avail <= need:
                 buckets[b].append((c, s, e))
                 need -= avail
                 idx += 1
             else:
-                take = max(1, int(round(need)))
+                take = min(avail, max(1, int(round(need))))
                 buckets[b].append((c, s, s + take - 1))
-                rem[idx] = (c, s + take, e)
+                if take >= avail:
+                    idx += 1
+                else:
+                    rem[idx] = (c, s + take, e)
                 need = 0
     return buckets
 
 
 def load_worker_speeds(loc, n_reds):
     """Read slave normalized throughput scores from HLPT Stage 1.4 `nodes.tsv`."""
+    if n_reds <= 0:
+        return []
     nodes_path = os.path.join(loc, "nodes.tsv")
     if not os.path.exists(nodes_path):
         return [1.0] * n_reds
@@ -103,14 +145,20 @@ def load_worker_speeds(loc, n_reds):
     if not scores:
         return [1.0] * n_reds
     mean_score = sum(scores) / len(scores)
+    if mean_score <= 0:
+        return [1.0] * n_reds
     norm = [s / mean_score for s in scores]
     return [norm[i % len(norm)] for i in range(n_reds)]
 
 
 def contiguous_prefix_pack(bins, k_parts, speeds=None):
     """Pack ordered probe bins into contiguous buckets weighted by worker speed."""
-    if speeds is None:
+    if k_parts <= 0:
+        raise ValueError("k_parts must be >= 1")
+    if speeds is None or len(speeds) == 0:
         speeds = [1.0] * k_parts
+    elif len(speeds) < k_parts:
+        speeds = [speeds[i % len(speeds)] for i in range(k_parts)]
 
     buckets = [[] for _ in range(k_parts)]
     loads = [0] * k_parts
@@ -126,7 +174,11 @@ def contiguous_prefix_pack(bins, k_parts, speeds=None):
 
         rem_w = sum(x[3] for x in bins[idx:])
         rem_sp = sum(speeds[b:])
-        target_w = rem_w * (speeds[b] / rem_sp)
+        rem_slots = k_parts - b
+        if rem_sp > 0:
+            target_w = rem_w * (speeds[b] / rem_sp)
+        else:
+            target_w = rem_w / rem_slots
         rem_buckets = k_parts - 1 - b
         cur = 0
         while idx < n - rem_buckets:
@@ -156,7 +208,7 @@ def plan_adaptive(targets, loc, meta, bam, mode, n_maps, n_reds):
     """Probe 2% samp.bam coverage via bedcov and build contiguous HLPT splits."""
     probe_bins = []
     for c, s, e in targets:
-        step = 2000 if c == "MT" else (100000 if mode == "bench" else max(100000, (e - s + 1) // 200))
+        step = 2000 if c in ("MT", "chrM") else (100000 if mode == "bench" else max(100000, (e - s + 1) // 200))
         pos = s
         while pos <= e:
             pe = min(e, pos + step - 1)
@@ -168,8 +220,11 @@ def plan_adaptive(targets, loc, meta, bam, mode, n_maps, n_reds):
         f.writelines(f"{c}\t{s - 1}\t{e}\n" for c, s, e in probe_bins)
 
     samp_bam = os.path.join(loc, "samp.bam")
-    probe_bam = samp_bam if os.path.exists(samp_bam) else bam
-    cov_out = subprocess.check_output(["samtools", "bedcov", bed_f, probe_bam], text=True)
+    if os.path.exists(samp_bam):
+        bedcov_cmd = ["samtools", "bedcov", bed_f, samp_bam]
+    else:
+        bedcov_cmd = ["samtools", "bedcov", "-Q", "20", bed_f, bam]
+    cov_out = subprocess.check_output(bedcov_cmd, text=True)
 
     wbins = []
     for line in cov_out.strip().splitlines():
@@ -210,7 +265,7 @@ def parse_app_id(txt):
     return m.group(1) if m else ""
 
 
-def record_metrics(kind, meta, wall_sec, mode):
+def record_metrics(kind, meta, wall_sec, mode, n_maps=None, n_reds=None, sample_id="NA12878"):
     """Parse Hadoop counters & reducer sizes; write timing JSON and A/B summary."""
     log_path = os.path.join(meta, f"mr_{kind}.log")
     parts_path = os.path.join(meta, f"parts_{kind}.txt")
@@ -228,13 +283,25 @@ def record_metrics(kind, meta, wall_sec, mode):
     ms = statistics.mean(sizes) if sizes else 1
     sf = round(max(sizes) / ms, 4) if ms > 0 and sizes else 1.0
     cov = round((statistics.stdev(sizes) if len(sizes) > 1 else 0.0) / ms * 100.0, 2) if ms > 0 else 0.0
+    cov_pop = round((statistics.pstdev(sizes) if len(sizes) > 1 else 0.0) / ms * 100.0, 2) if ms > 0 else 0.0
+
+    launched_maps = parse_counter(txt, r"Launched map tasks=(\d+)")
+    launched_reduces = parse_counter(txt, r"Launched reduce tasks=(\d+)")
+    resolved_n_maps = n_maps if n_maps is not None else (launched_maps if launched_maps > 0 else None)
+    resolved_n_reds = n_reds if n_reds is not None else (
+        launched_reduces if launched_reduces > 0 else (len(sizes) if sizes else None)
+    )
 
     rec = {
+        "mode": mode,
+        "n_maps": resolved_n_maps,
+        "n_reds": resolved_n_reds,
+        "sample_id": sample_id,
         "wall_clock_sec": wall_sec,
         "counters": {
             "app_id": parse_app_id(txt),
-            "launched_maps": parse_counter(txt, r"Launched map tasks=(\d+)"),
-            "launched_reduces": parse_counter(txt, r"Launched reduce tasks=(\d+)"),
+            "launched_maps": launched_maps,
+            "launched_reduces": launched_reduces,
             "map_time_ms": parse_counter(txt, r"Total time spent by all maps in occupied slots \(ms\)=(\d+)"),
             "reduce_time_ms": parse_counter(txt, r"Total time spent by all reduces in occupied slots \(ms\)=(\d+)"),
             "map_out_records": parse_counter(txt, r"Map output records=(\d+)"),
@@ -244,6 +311,7 @@ def record_metrics(kind, meta, wall_sec, mode):
         "reducer_part_bytes": sizes,
         "reducer_straggler_factor": sf,
         "reducer_cv_pct": cov,
+        "reducer_cv_pop_pct": cov_pop,
     }
 
     timing_name = "stat_timing.json" if kind == "static" else "adap_timing.json"
@@ -255,7 +323,7 @@ def record_metrics(kind, meta, wall_sec, mode):
         f"\n[{label} DONE] Wall-Clock={wall_sec}s | "
         f"Maps={rec['counters']['map_time_ms']:,}ms | "
         f"Reduces={rec['counters']['reduce_time_ms']:,}ms | "
-        f"CV={cov}% | SF={sf}"
+        f"CV={cov}% (pop={cov_pop}%) | SF={sf}"
     )
 
     stat_file = os.path.join(meta, "stat_timing.json")
@@ -265,6 +333,21 @@ def record_metrics(kind, meta, wall_sec, mode):
             st = json.load(f)
         with open(adap_file, "r", encoding="utf-8") as f:
             ad = json.load(f)
+
+        mismatches = []
+        for key in ("mode", "n_maps", "n_reds"):
+            st_val = st.get(key)
+            ad_val = ad.get(key)
+            if st_val is not None and ad_val is not None and st_val != ad_val:
+                mismatches.append(f"{key}: static={st_val!r} vs adaptive={ad_val!r}")
+
+        if mismatches:
+            sys.stderr.write(
+                "WARNING: Refusing to merge mr_timings.json due to mismatched run metadata ("
+                + ", ".join(mismatches)
+                + ")\n"
+            )
+            return rec
 
         ad_wall = ad["wall_clock_sec"]
         st_wall = st["wall_clock_sec"]
@@ -283,6 +366,8 @@ def record_metrics(kind, meta, wall_sec, mode):
         with open(os.path.join(meta, "mr_timings.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(summary, f, indent=2)
         print(f"=== A/B COMPARISON READY === Static={st_wall}s vs Adaptive={ad_wall}s -> Speedup={speedup}x")
+
+    return rec
 
 
 def main():
@@ -326,7 +411,15 @@ def main():
             )
             print(f"  Adaptive Est Reducer Loads    : {red_est}")
     else:
-        record_metrics(args.metrics, args.meta, args.wall, args.mode)
+        record_metrics(
+            args.metrics,
+            args.meta,
+            args.wall,
+            args.mode,
+            n_maps=args.nmaps,
+            n_reds=args.nreds,
+            sample_id=args.sample,
+        )
 
 
 if __name__ == "__main__":

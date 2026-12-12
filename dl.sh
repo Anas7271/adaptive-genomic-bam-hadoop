@@ -1,28 +1,33 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
-echo "=== Killing old wget if running ==="
-pkill -f wget 2>/dev/null || true
+BAM_URL="${BAM_URL:-https://1000genomes.s3.amazonaws.com/phase3/data/NA12878/alignment/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam}"
+BAI_URL="${BAI_URL:-${BAM_URL}.bai}"
+DATA_DIR="${DATA_DIR:-$HOME/genomic_data}"
+HDFS_INPUT="${HDFS_INPUT:-/genomic_input}"
 
-echo "=== Installing aria2 ==="
-if ! command -v aria2c &> /dev/null; then
+BAM_NAME="$(basename "$BAM_URL")"
+BAI_NAME="$(basename "$BAI_URL")"
+BAM_PATH="$DATA_DIR/$BAM_NAME"
+BAI_PATH="$DATA_DIR/$BAI_NAME"
+
+echo "=== Checking aria2c ==="
+if ! command -v aria2c >/dev/null 2>&1; then
     sudo apt-get update -qq && sudo apt-get install -y aria2
 fi
 
-echo "=== Downloading 15GB BAM via AWS S3 (16 parallel streams) ==="
-mkdir -p ~/genomic_data && cd ~/genomic_data
+echo "=== Downloading BAM & index into $DATA_DIR ==="
+mkdir -p "$DATA_DIR"
 
-BAM_URL="https://1000genomes.s3.amazonaws.com/phase3/data/NA12878/alignment/NA12878.mapped.ILLUMINA.bwa.CEU.low_coverage.20121211.bam"
+echo "Downloading index (.bai): $BAI_URL"
+aria2c -d "$DATA_DIR" -o "$BAI_NAME" -s 4 -x 4 -c "$BAI_URL"
 
-echo "Downloading index (.bai)..."
-aria2c -s 4 -x 4 -c "${BAM_URL}.bai"
+echo "Downloading BAM (.bam): $BAM_URL"
+aria2c -d "$DATA_DIR" -o "$BAM_NAME" -s 16 -x 16 -k 1M -c "$BAM_URL"
 
-echo "Downloading full BAM (.bam)..."
-aria2c -s 16 -x 16 -k 1M -c "${BAM_URL}"
-
-echo "=== Uploading to HDFS ==="
-hdfs dfs -mkdir -p /genomic_input
-hdfs dfs -put -f *.bam *.bai /genomic_input/
+echo "=== Uploading to HDFS ($HDFS_INPUT) ==="
+hdfs dfs -mkdir -p "$HDFS_INPUT"
+hdfs dfs -put -f "$BAM_PATH" "$BAI_PATH" "${HDFS_INPUT%/}/"
 
 echo "=== SUCCESS! Files in HDFS: ==="
-hdfs dfs -ls -h /genomic_input/
+hdfs dfs -ls -h "$HDFS_INPUT"
