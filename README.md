@@ -72,13 +72,15 @@ RAW BAM + BAI (HDFS /genomic_input/)
 │   ├── p15a.sh                       # Stage 1.5A runner -> mr/mr_common.sh (Adaptive + HLPT)
 │   ├── p15s.sh                       # Stage 1.5S runner -> mr/mr_common.sh (Static Uniform Baseline)
 │   ├── p16.sh                        # Stage 1.6 runner -> src/s6_verify.py & src/s6_parquet.py
+│   ├── export_results.sh             # Exports CSVs, normalized tables & 5-region analytics -> results/
 │   ├── src/
 │   │   ├── s1_sampler.py             # Stage 1.1: idxstats + 2% Cochran-validated sampling + Min-Max features
 │   │   ├── s2_rf_cost.py             # Stage 1.2: Log-space Random Forest cost regressor (5-fold CV)
 │   │   ├── s3_partitioner.py         # Stage 1.3: Greedy LPT chromosome partitioner + uniform-bp comparison
 │   │   ├── s4_hlpt_scheduler.py      # Stage 1.4: HLPT heterogeneous node capacity scheduler
 │   │   ├── s6_verify.py              # Stage 1.6: Streaming O(1)-RAM SHA-256, invariants, mpileup & 10-kb windows
-│   │   └── s6_parquet.py             # Stage 1.6: Chunked Snappy/ZSTD Columnar Parquet repository builder
+│   │   ├── s6_parquet.py             # Stage 1.6: Chunked Snappy/ZSTD Columnar Parquet repository builder
+│   │   └── export_results.py         # RFC-4180 CSV converter & 5-region analytics organizer
 │   └── mr/
 │       ├── BucketPartitioner.java    # Custom Hadoop Partitioner routing static or adaptive+HLPT buckets
 │       ├── build_mr.sh               # Incremental javac -> p1_part.jar & gcc -O3 -> p1_map builder
