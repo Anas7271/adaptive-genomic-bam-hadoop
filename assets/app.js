@@ -6,6 +6,10 @@ let mrBarRects = [];
 let winChartMeta = null;
 let toastTimer = null;
 let hasAnimatedKpis = false;
+let importedSeqClust = null;
+let importedContigClust = null;
+let selectedContigId = null;
+let currentContigs = [];
 
 const prefersReducedMotion = () =>
   window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -40,6 +44,15 @@ const PAGE_META = {
       { id: "sec-schema", label: "18-Col Schema" },
       { id: "sec-storage", label: "Parquet Repo" },
       { id: "sec-windows", label: "10-kb Viewer" }
+    ]
+  },
+  lab: {
+    title: "Interactive Lab & Phase 2–3 Explorers",
+    subtitle: "Live SAM/TSV adaptive partitioning sandbox, SeqClust bitmask clustering, and ContigClust feature segmentation",
+    jumps: [
+      { id: "sec-input-lab", label: "Input Sandbox" },
+      { id: "sec-seqclust", label: "Phase 2 SeqClust" },
+      { id: "sec-contigclust", label: "Phase 3 ContigClust" }
     ]
   },
   architecture: {
@@ -132,6 +145,7 @@ function renderTopbarForTab(tabName) {
 async function init() {
   renderTopbarForTab("cluster");
   setupControls();
+  initLiveLab();
   try {
     const res = await fetch("data/phase1_verified.json");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -932,6 +946,9 @@ function activateTab(tabName) {
     animateBarsIn(document.getElementById("storage-bars"));
     requestAnimationFrame(() => renderWindowChart());
   }
+  if (tabName === "lab") {
+    animateBarsIn(document.getElementById("lab-bars-wrap"));
+  }
 }
 
 function setupCanvasTooltips() {
@@ -1059,6 +1076,7 @@ function setupControls() {
 
   let resizeTimer = null;
   const scheduleChartReflow = () => {
+    if (window.innerWidth > 960) closeMobileSidebar();
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       renderStage15Chart(1, -1);
@@ -1082,46 +1100,60 @@ function setupControls() {
           const obj = JSON.parse(txt);
           const mr = obj.stage_1_5_hadoop_mapreduce;
           const ver = obj.stage_1_6_verification;
-          if (!mr || !mr.static_samaddar || !mr.adaptive_proposed || !ver) {
+          const staticRec = mr && (mr.static_samaddar || mr.static_baseline);
+          if (mr && staticRec && mr.adaptive_proposed && ver) {
+            const c = DATA.stage15Experiments.contiguousFinalRun;
+            c.staticWallClockSec = toFiniteNumber(staticRec.wall_clock_sec, c.staticWallClockSec);
+            c.adaptiveWallClockSec = toFiniteNumber(mr.adaptive_proposed.wall_clock_sec, c.adaptiveWallClockSec);
+            c.speedup = toFiniteNumber(mr.speedup, +(c.staticWallClockSec / Math.max(0.01, c.adaptiveWallClockSec)).toFixed(4));
+            c.makespanReductionPct = +(((c.staticWallClockSec - c.adaptiveWallClockSec) / Math.max(0.01, c.staticWallClockSec)) * 100).toFixed(2);
+            if (staticRec.counters && mr.adaptive_proposed.counters) {
+              c.staticMapMs = toFiniteNumber(staticRec.counters.map_time_ms, c.staticMapMs);
+              c.adaptiveMapMs = toFiniteNumber(mr.adaptive_proposed.counters.map_time_ms, c.adaptiveMapMs);
+              c.staticReduceMs = toFiniteNumber(staticRec.counters.reduce_time_ms, c.staticReduceMs);
+              c.adaptiveReduceMs = toFiniteNumber(mr.adaptive_proposed.counters.reduce_time_ms, c.adaptiveReduceMs);
+              c.mapTimeReductionPct = +(((c.staticMapMs - c.adaptiveMapMs) / Math.max(1, c.staticMapMs)) * 100).toFixed(2);
+              c.reduceTimeReductionPct = +(((c.staticReduceMs - c.adaptiveReduceMs) / Math.max(1, c.staticReduceMs)) * 100).toFixed(2);
+            }
+            if (Array.isArray(staticRec.reducer_part_bytes)) {
+              c.staticReducerBytes = staticRec.reducer_part_bytes.map((x) => toFiniteNumber(x, 0));
+            }
+            if (Array.isArray(mr.adaptive_proposed.reducer_part_bytes)) {
+              c.adaptiveReducerBytes = mr.adaptive_proposed.reducer_part_bytes.map((x) => toFiniteNumber(x, 0));
+            }
+            if (ver.static_vs_adaptive) {
+              DATA.stage16Verification.staticRows = toFiniteNumber(ver.static_vs_adaptive.static_rows, DATA.stage16Verification.staticRows);
+              DATA.stage16Verification.adaptiveRows = toFiniteNumber(ver.static_vs_adaptive.adaptive_rows, DATA.stage16Verification.adaptiveRows);
+              if (typeof ver.static_vs_adaptive.sha256_identical === "boolean") {
+                DATA.stage16Verification.sha256Identical = ver.static_vs_adaptive.sha256_identical;
+              }
+            }
+            if (ver.samtools_mpileup_ground_truth) {
+              DATA.stage16Verification.samtoolsConcordanceCount = toFiniteNumber(ver.samtools_mpileup_ground_truth.exact_coverage_matches, DATA.stage16Verification.samtoolsConcordanceCount);
+              DATA.stage16Verification.samtoolsConcordancePct = toFiniteNumber(ver.samtools_mpileup_ground_truth.concordance_pct, DATA.stage16Verification.samtoolsConcordancePct);
+              DATA.stage16Verification.maxCoverageDiscrepancyReads = toFiniteNumber(ver.samtools_mpileup_ground_truth.max_abs_diff, DATA.stage16Verification.maxCoverageDiscrepancyReads);
+            }
+            renderAll(false);
+            startReplay("adaptive");
+            setStatus(`Loaded ${file.name}`);
+            showToast(`Loaded live cluster telemetry from ${file.name}`);
+          } else if (tryImportPhase2Json(obj, file.name)) {
+            setStatus(`Loaded ${file.name}`);
+            showToast(`Imported Phase 2 SeqClust output from ${file.name}`);
+            activateTab("lab");
+            const sec = document.getElementById("sec-seqclust");
+            if (sec) sec.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
+          } else if (tryImportPhase3Json(obj, file.name)) {
+            setStatus(`Loaded ${file.name}`);
+            showToast(`Imported Phase 3 ContigClust output from ${file.name}`);
+            activateTab("lab");
+            const sec = document.getElementById("sec-contigclust");
+            if (sec) sec.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
+          } else {
             setStatus("Unsupported JSON schema", true);
             showToast(`Unsupported JSON schema in ${file.name}`, true);
             return;
           }
-          const c = DATA.stage15Experiments.contiguousFinalRun;
-          c.staticWallClockSec = toFiniteNumber(mr.static_samaddar.wall_clock_sec, c.staticWallClockSec);
-          c.adaptiveWallClockSec = toFiniteNumber(mr.adaptive_proposed.wall_clock_sec, c.adaptiveWallClockSec);
-          c.speedup = toFiniteNumber(mr.speedup, +(c.staticWallClockSec / Math.max(0.01, c.adaptiveWallClockSec)).toFixed(4));
-          c.makespanReductionPct = +(((c.staticWallClockSec - c.adaptiveWallClockSec) / Math.max(0.01, c.staticWallClockSec)) * 100).toFixed(2);
-          if (mr.static_samaddar.counters && mr.adaptive_proposed.counters) {
-            c.staticMapMs = toFiniteNumber(mr.static_samaddar.counters.map_time_ms, c.staticMapMs);
-            c.adaptiveMapMs = toFiniteNumber(mr.adaptive_proposed.counters.map_time_ms, c.adaptiveMapMs);
-            c.staticReduceMs = toFiniteNumber(mr.static_samaddar.counters.reduce_time_ms, c.staticReduceMs);
-            c.adaptiveReduceMs = toFiniteNumber(mr.adaptive_proposed.counters.reduce_time_ms, c.adaptiveReduceMs);
-            c.mapTimeReductionPct = +(((c.staticMapMs - c.adaptiveMapMs) / Math.max(1, c.staticMapMs)) * 100).toFixed(2);
-            c.reduceTimeReductionPct = +(((c.staticReduceMs - c.adaptiveReduceMs) / Math.max(1, c.staticReduceMs)) * 100).toFixed(2);
-          }
-          if (Array.isArray(mr.static_samaddar.reducer_part_bytes)) {
-            c.staticReducerBytes = mr.static_samaddar.reducer_part_bytes.map((x) => toFiniteNumber(x, 0));
-          }
-          if (Array.isArray(mr.adaptive_proposed.reducer_part_bytes)) {
-            c.adaptiveReducerBytes = mr.adaptive_proposed.reducer_part_bytes.map((x) => toFiniteNumber(x, 0));
-          }
-          if (ver.static_vs_adaptive) {
-            DATA.stage16Verification.staticRows = toFiniteNumber(ver.static_vs_adaptive.static_rows, DATA.stage16Verification.staticRows);
-            DATA.stage16Verification.adaptiveRows = toFiniteNumber(ver.static_vs_adaptive.adaptive_rows, DATA.stage16Verification.adaptiveRows);
-            if (typeof ver.static_vs_adaptive.sha256_identical === "boolean") {
-              DATA.stage16Verification.sha256Identical = ver.static_vs_adaptive.sha256_identical;
-            }
-          }
-          if (ver.samtools_mpileup_ground_truth) {
-            DATA.stage16Verification.samtoolsConcordanceCount = toFiniteNumber(ver.samtools_mpileup_ground_truth.exact_coverage_matches, DATA.stage16Verification.samtoolsConcordanceCount);
-            DATA.stage16Verification.samtoolsConcordancePct = toFiniteNumber(ver.samtools_mpileup_ground_truth.concordance_pct, DATA.stage16Verification.samtoolsConcordancePct);
-            DATA.stage16Verification.maxCoverageDiscrepancyReads = toFiniteNumber(ver.samtools_mpileup_ground_truth.max_abs_diff, DATA.stage16Verification.maxCoverageDiscrepancyReads);
-          }
-          renderAll(false);
-          startReplay("adaptive");
-          setStatus(`Loaded ${file.name}`);
-          showToast(`Loaded live cluster telemetry from ${file.name}`);
         } catch (err) {
           setStatus("Invalid JSON", true);
           showToast(`Could not parse JSON: ${err.message}`, true);
@@ -1139,20 +1171,1314 @@ function setupControls() {
           if (!Number.isFinite(depth) || !Number.isFinite(gc)) continue;
           rows.push({ chrom: cols[0], start, depth, gc });
         }
-        if (rows.length === 0) {
-          setStatus("Empty TSV", true);
-          showToast(`No valid 10-kb window rows found in ${file.name}`, true);
-          return;
+        if (rows.length > 0) {
+          populateWindowSelector(rows, `HDFS TSV (${file.name})`);
+          setStatus(`Loaded ${fmtNum(rows.length)} windows`);
+          showToast(`Loaded ${fmtNum(rows.length)} real 10-kb windows from ${file.name}`);
+          activateTab("baseprofiler");
+        } else {
+          const parsedLab = parseLabInput(txt);
+          if (parsedLab.bins.length > 0) {
+            document.getElementById("lab-input-text").value = txt;
+            runLabPartitioning();
+            setStatus(`Loaded ${file.name}`);
+            showToast(`Loaded ${fmtNum(parsedLab.bins.length)} genomic bins into Live Lab from ${file.name}`);
+            activateTab("lab");
+          } else {
+            setStatus("Empty TSV", true);
+            showToast(`No valid genomic rows found in ${file.name}`, true);
+            return;
+          }
         }
-        populateWindowSelector(rows, `HDFS TSV (${file.name})`);
-        setStatus(`Loaded ${fmtNum(rows.length)} windows`);
-        showToast(`Loaded ${fmtNum(rows.length)} real 10-kb windows from ${file.name}`);
-        activateTab("baseprofiler");
       }
       e.target.value = "";
     };
     reader.readAsText(file);
   });
+}
+
+/* ============================================================================
+ * PAGE 4: LIVE LAB & PHASE 2–3 EXPLORERS
+ * ============================================================================ */
+
+const DEMO_SKEWED_TSV = [
+  "chrom\tstart\tend\tread_depth",
+  "chr1\t2000001\t2100000\t4.4",
+  "chr1\t2100001\t2200000\t24.5",
+  "chr1\t2200001\t2300000\t36.2",
+  "chr1\t2300001\t2400000\t34.8",
+  "chr1\t2400001\t2500000\t25.4",
+  "chr1\t2500001\t3000000\t4.3",
+  "chr1\t3000001\t3500000\t4.1",
+  "chr1\t121000001\t121500000\t0.6",
+  "chr1\t121500001\t122000000\t0.4",
+  "chr1\t122000001\t122500000\t0.3",
+  "chr1\t122500001\t123000000\t0.4",
+  "chr1\t123000001\t123500000\t0.5",
+  "chr1\t123500001\t124000000\t0.7",
+  "chr20\t1000001\t1500000\t4.5",
+  "chr20\t1500001\t2000000\t4.9",
+  "chr20\t2000001\t2500000\t4.4",
+  "chr20\t2500001\t3000000\t4.7",
+  "chr20\t3000001\t3500000\t4.6",
+  "chr22\t16000001\t16500000\t5.1",
+  "chr22\t16500001\t17000000\t5.4",
+  "chr22\t17000001\t17500000\t4.9",
+  "chr22\t17500001\t18000000\t5.2",
+  "chr22\t18000001\t18500000\t5.0",
+  "MT\t1\t4142\t1140.0",
+  "MT\t4143\t8284\t1085.0",
+  "MT\t8285\t12426\t1120.0",
+  "MT\t12427\t16569\t1040.0"
+].join("\n");
+
+const DEMO_SAMPLE_SAM = [
+  "@HD\tVN:1.6\tSO:coordinate",
+  "@SQ\tSN:chr1\tLN:249250621",
+  "@SQ\tSN:chr20\tLN:63025520",
+  "@SQ\tSN:chr22\tLN:51304566",
+  "@SQ\tSN:MT\tLN:16569",
+  "R01\t99\tchr1\t2012400\t60\t100M\t=\t2012600\t300\tACGT\tIIII",
+  "R02\t99\tchr1\t2064100\t60\t100M\t=\t2064300\t300\tACGT\tIIII",
+  "R03\t99\tchr1\t2105200\t60\t100M\t=\t2105400\t300\tACGT\tIIII",
+  "R04\t147\tchr1\t2111800\t60\t100M\t=\t2111600\t-300\tACGT\tIIII",
+  "R05\t99\tchr1\t2119300\t60\t100M\t=\t2119500\t300\tACGT\tIIII",
+  "R06\t147\tchr1\t2125400\t60\t100M\t=\t2125200\t-300\tACGT\tIIII",
+  "R07\t99\tchr1\t2131900\t60\t100M\t=\t2132100\t300\tACGT\tIIII",
+  "R08\t99\tchr1\t2142000\t60\t100M\t=\t2142200\t300\tACGT\tIIII",
+  "R09\t99\tchr1\t2158100\t60\t100M\t=\t2158300\t300\tACGT\tIIII",
+  "R10\t147\tchr1\t2162900\t60\t100M\t=\t2162700\t-300\tACGT\tIIII",
+  "R11\t99\tchr1\t2174000\t60\t100M\t=\t2174200\t300\tACGT\tIIII",
+  "R12\t99\tchr1\t2181500\t60\t100M\t=\t2181700\t300\tACGT\tIIII",
+  "R13\t99\tchr1\t2193000\t60\t100M\t=\t2193200\t300\tACGT\tIIII",
+  "R14\t99\tchr1\t121510000\t42\t100M\t=\t121510200\t300\tACGT\tIIII",
+  "R15\t99\tchr20\t1010500\t60\t100M\t=\t1010700\t300\tACGT\tIIII",
+  "R16\t147\tchr20\t1035200\t60\t100M\t=\t1035000\t-300\tACGT\tIIII",
+  "R17\t99\tchr20\t1061800\t60\t100M\t=\t1062000\t300\tACGT\tIIII",
+  "R18\t99\tchr20\t1114000\t60\t100M\t=\t1114200\t300\tACGT\tIIII",
+  "R19\t99\tchr22\t16012000\t60\t100M\t=\t16012200\t300\tACGT\tIIII",
+  "R20\t147\tchr22\t16039000\t60\t100M\t=\t16038800\t-300\tACGT\tIIII",
+  "R21\t99\tchr22\t16068000\t60\t100M\t=\t16068200\t300\tACGT\tIIII",
+  "R22\t99\tchr22\t16115000\t60\t100M\t=\t16115200\t300\tACGT\tIIII",
+  "R23\t99\tMT\t420\t60\t100M\t=\t620\t300\tACGT\tIIII",
+  "R24\t147\tMT\t980\t60\t100M\t=\t780\t-300\tACGT\tIIII",
+  "R25\t99\tMT\t1540\t60\t100M\t=\t1740\t300\tACGT\tIIII",
+  "R26\t99\tMT\t2310\t60\t100M\t=\t2510\t300\tACGT\tIIII",
+  "R27\t147\tMT\t3190\t60\t100M\t=\t2990\t-300\tACGT\tIIII",
+  "R28\t99\tMT\t4450\t60\t100M\t=\t4650\t300\tACGT\tIIII",
+  "R29\t99\tMT\t5820\t60\t100M\t=\t6020\t300\tACGT\tIIII",
+  "R30\t147\tMT\t6910\t60\t100M\t=\t6710\t-300\tACGT\tIIII",
+  "R31\t99\tMT\t7480\t60\t100M\t=\t7680\t300\tACGT\tIIII",
+  "R32\t99\tMT\t8910\t60\t100M\t=\t9110\t300\tACGT\tIIII",
+  "R33\t99\tMT\t10240\t60\t100M\t=\t10440\t300\tACGT\tIIII",
+  "R34\t147\tMT\t11650\t60\t100M\t=\t11450\t-300\tACGT\tIIII",
+  "R35\t99\tMT\t13120\t60\t100M\t=\t13320\t300\tACGT\tIIII",
+  "R36\t99\tMT\t14880\t60\t100M\t=\t15080\t300\tACGT\tIIII",
+  "R37\t147\tMT\t15620\t60\t100M\t=\t15420\t-300\tACGT\tIIII",
+  "R38\t99\tMT\t16100\t60\t100M\t=\t16300\t300\tACGT\tIIII"
+].join("\n");
+
+const SEQCLUST_SAMPLES = [
+  { id: "NA12878", bit: 1, cls: "s0" },
+  { id: "NA12891", bit: 2, cls: "s1" },
+  { id: "NA12892", bit: 4, cls: "s2" },
+  { id: "HG00096", bit: 8, cls: "s3" }
+];
+
+const CONTIG_CLASS_META = {
+  CONSERVED_MATCH: { badge: "cc-conserved", seg: "seg-conserved", short: "Conserved" },
+  HIGH_GC_CONSERVED: { badge: "cc-highgc", seg: "seg-highgc", short: "High-GC" },
+  VARIANT_MISMATCH_RICH: { badge: "cc-variant", seg: "seg-variant", short: "Variant" },
+  INDEL_ENRICHED: { badge: "cc-indel", seg: "seg-indel", short: "Indel" },
+  LOW_QUALITY_COMPLEX: { badge: "cc-lowqual", seg: "seg-lowqual", short: "Low-Qual" }
+};
+
+function fmtCompactLoad(val, unit) {
+  if (unit === "reads") return `${fmtNum(Math.round(val))} reads`;
+  if (val >= 1e6) return `${(val / 1e6).toFixed(2)}M obs`;
+  if (val >= 1e3) return `${(val / 1e3).toFixed(1)}K obs`;
+  return `${Math.round(val)} obs`;
+}
+
+function parseLabInput(rawText) {
+  const lines = String(rawText || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) {
+    return { format: "EMPTY", bins: [], readCount: 0, unit: "base-obs" };
+  }
+
+  let looksLikeSam = lines.some((l) => /^@(HD|SQ|RG|PG|CO)\b/.test(l));
+  if (!looksLikeSam) {
+    for (const l of lines) {
+      if (l.startsWith("#")) continue;
+      const cols = l.split("\t");
+      if (cols.length >= 10 && /^\d+$/.test(cols[1]) && /^\d+$/.test(cols[3]) && /^(\*|[0-9]+[MIDNSHP=X]+)$/.test(cols[5])) {
+        looksLikeSam = true;
+        break;
+      }
+    }
+  }
+
+  if (looksLikeSam) {
+    const chromOrder = [];
+    const binMap = new Map();
+    let readCount = 0;
+    const binSize = 50000;
+
+    for (const line of lines) {
+      if (line.startsWith("@")) continue;
+      const cols = line.split("\t");
+      if (cols.length < 4) continue;
+      const flag = parseInt(cols[1], 10);
+      const chrom = cols[2];
+      const pos = parseInt(cols[3], 10);
+      if (!Number.isFinite(flag) || (flag & 4) !== 0) continue;
+      if (!chrom || chrom === "*" || !Number.isFinite(pos) || pos < 1) continue;
+
+      readCount += 1;
+      const binIdx = Math.floor((pos - 1) / binSize);
+      if (!binMap.has(chrom)) {
+        chromOrder.push(chrom);
+        binMap.set(chrom, new Map());
+      }
+      const cMap = binMap.get(chrom);
+      const existing = cMap.get(binIdx);
+      if (existing) {
+        existing.reads += 1;
+      } else {
+        const start = binIdx * binSize + 1;
+        const end = (binIdx + 1) * binSize;
+        cMap.set(binIdx, { chrom, binIdx, start, end, reads: 1 });
+      }
+    }
+
+    const bins = [];
+    for (const chrom of chromOrder) {
+      const sorted = Array.from(binMap.get(chrom).values()).sort((a, b) => a.binIdx - b.binIdx);
+      for (const b of sorted) {
+        bins.push({
+          chrom: b.chrom,
+          start: b.start,
+          end: b.end,
+          spanBp: b.end - b.start + 1,
+          depth: b.reads,
+          weight: b.reads
+        });
+      }
+    }
+    return { format: "SAM", bins, readCount, unit: "reads" };
+  }
+
+  const bins = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith("#")) continue;
+    const cols = line.includes("\t") ? line.split("\t") : line.split(/\s+/);
+    if (cols.length < 4) continue;
+    const chrom = cols[0];
+    const start = Number(cols[1]);
+    const end = Number(cols[2]);
+    const depth = cols.length >= 6 && Number.isFinite(Number(cols[4])) ? Number(cols[4]) : Number(cols[3]);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(depth)) continue;
+    if (end < start || depth < 0) continue;
+    const spanBp = Math.max(1, Math.round(end - start + 1));
+    const weight = Math.max(1, Math.round(spanBp * depth));
+    bins.push({ chrom, start: Math.round(start), end: Math.round(end), spanBp, depth, weight });
+  }
+  return { format: "TSV", bins, readCount: bins.length, unit: "base-obs" };
+}
+
+function refineBinsForK(bins, kParts, isSam) {
+  const minBins = isSam ? kParts : Math.max(24, kParts * 4);
+  if (bins.length >= minBins || bins.length === 0) return bins.slice();
+  const subCount = Math.ceil(minBins / bins.length);
+  const out = [];
+  for (const b of bins) {
+    const splits = Math.min(subCount, Math.max(1, b.spanBp));
+    if (splits <= 1) {
+      out.push(b);
+      continue;
+    }
+    for (let s = 0; s < splits; s++) {
+      const subStart = b.start + Math.floor((s * b.spanBp) / splits);
+      const subEnd = s === splits - 1 ? b.end : b.start + Math.floor(((s + 1) * b.spanBp) / splits) - 1;
+      const subSpan = Math.max(1, subEnd - subStart + 1);
+      const subWeight = Math.max(1, (b.weight * subSpan) / b.spanBp);
+      out.push({ chrom: b.chrom, start: subStart, end: subEnd, spanBp: subSpan, depth: b.depth, weight: subWeight });
+    }
+  }
+  return out;
+}
+
+function mergeContiguousIntervals(regs) {
+  const merged = [];
+  for (const r of regs) {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.chrom === r.chrom && prev.end + 1 >= r.start) {
+      prev.end = Math.max(prev.end, r.end);
+      prev.spanBp = prev.end - prev.start + 1;
+    } else {
+      merged.push({ chrom: r.chrom, start: r.start, end: r.end, spanBp: r.end - r.start + 1 });
+    }
+  }
+  return merged;
+}
+
+function labSliceUniform(bins, kParts) {
+  const totalBp = bins.reduce((acc, b) => acc + b.spanBp, 0);
+  const targetBp = totalBp / kParts;
+  const rem = bins.map((b) => ({ ...b }));
+  const buckets = Array.from({ length: kParts }, () => []);
+  const loads = new Array(kParts).fill(0);
+  let idx = 0;
+
+  for (let b = 0; b < kParts; b++) {
+    let need = b < kParts - 1 ? targetBp : Number.MAX_SAFE_INTEGER;
+    while (idx < rem.length && need > 0) {
+      const cur = rem[idx];
+      const avail = cur.end - cur.start + 1;
+      if (avail <= need || b === kParts - 1) {
+        buckets[b].push({ chrom: cur.chrom, start: cur.start, end: cur.end, spanBp: avail });
+        loads[b] += cur.weight;
+        need -= avail;
+        idx += 1;
+      } else {
+        const take = Math.max(1, Math.min(avail - 1, Math.round(need)));
+        const frac = take / avail;
+        const wTake = cur.weight * frac;
+        buckets[b].push({ chrom: cur.chrom, start: cur.start, end: cur.start + take - 1, spanBp: take });
+        loads[b] += wTake;
+        rem[idx] = {
+          ...cur,
+          start: cur.start + take,
+          spanBp: avail - take,
+          weight: Math.max(0, cur.weight - wTake)
+        };
+        need = 0;
+      }
+    }
+  }
+  return {
+    buckets: buckets.map(mergeContiguousIntervals),
+    loads
+  };
+}
+
+function labContiguousPrefixPack(bins, kParts) {
+  const n = bins.length;
+  const buckets = Array.from({ length: kParts }, () => []);
+  const loads = new Array(kParts).fill(0);
+  let idx = 0;
+
+  for (let b = 0; b < kParts; b++) {
+    if (b === kParts - 1) {
+      while (idx < n) {
+        buckets[b].push(bins[idx]);
+        loads[b] += bins[idx].weight;
+        idx += 1;
+      }
+      break;
+    }
+
+    let remW = 0;
+    for (let j = idx; j < n; j++) remW += bins[j].weight;
+    const remBuckets = kParts - b;
+    const targetW = remW / remBuckets;
+    const reserve = kParts - 1 - b;
+    let cur = 0;
+
+    while (idx < n - reserve) {
+      const w = bins[idx].weight;
+      if (cur === 0 || Math.abs(cur + w - targetW) <= Math.abs(cur - targetW)) {
+        buckets[b].push(bins[idx]);
+        cur += w;
+        idx += 1;
+      } else {
+        break;
+      }
+    }
+    loads[b] = cur;
+  }
+
+  return {
+    buckets: buckets.map(mergeContiguousIntervals),
+    loads
+  };
+}
+
+function computeLoadMetrics(loads) {
+  const k = Math.max(1, loads.length);
+  const total = loads.reduce((a, b) => a + b, 0);
+  const mean = total / k;
+  const max = Math.max(0, ...loads);
+  const min = Math.min(...loads);
+  const sf = mean > 0 ? max / mean : 1;
+  const imbPct = mean > 0 ? ((max - min) / mean) * 100 : 0;
+  const variance = k > 1
+    ? loads.reduce((acc, x) => acc + Math.pow(x - mean, 2), 0) / (k - 1)
+    : 0;
+  const cvPct = mean > 0 ? (Math.sqrt(variance) / mean) * 100 : 0;
+  return { total, mean, max, min, sf, imbPct, cvPct };
+}
+
+function runLabPartitioning() {
+  const textEl = document.getElementById("lab-input-text");
+  const mapperSlider = document.getElementById("lab-mappers");
+  if (!textEl || !mapperSlider) return;
+
+  const kParts = parseInt(mapperSlider.value, 10) || 4;
+  document.getElementById("val-lab-mappers").textContent = `${kParts} Mappers`;
+
+  const parsed = parseLabInput(textEl.value);
+  const pill = document.getElementById("lab-format-pill");
+
+  if (!parsed.bins.length) {
+    if (pill) pill.textContent = "Awaiting Valid Input";
+    document.getElementById("lab-kpi-static-sf").textContent = "—";
+    document.getElementById("lab-kpi-static-sub").textContent = "Paste valid SAM or TSV rows";
+    document.getElementById("lab-kpi-adap-sf").textContent = "—";
+    document.getElementById("lab-kpi-adap-sub").textContent = "chrom, start, end, depth";
+    document.getElementById("lab-kpi-drop").textContent = "—";
+    document.getElementById("lab-kpi-drop-sub").textContent = "—";
+    document.getElementById("lab-kpi-regions").textContent = "0";
+    document.getElementById("lab-kpi-regions-sub").textContent = "No valid rows parsed";
+    document.getElementById("lab-bars-static").innerHTML = "";
+    document.getElementById("lab-bars-adap").innerHTML = "";
+    document.getElementById("lab-splits-tbody").innerHTML = `<tr><td colspan="6" class="empty-row-cell">No valid SAM alignments or TSV intervals detected. Click "Load Skewed Demo Input" to reset.</td></tr>`;
+    return;
+  }
+
+  const refined = refineBinsForK(parsed.bins, kParts, parsed.format === "SAM");
+  const statRes = labSliceUniform(refined, kParts);
+  const adapRes = labContiguousPrefixPack(refined, kParts);
+  const statM = computeLoadMetrics(statRes.loads);
+  const adapM = computeLoadMetrics(adapRes.loads);
+
+  const imbDropPct = statM.imbPct > 0
+    ? ((statM.imbPct - adapM.imbPct) / statM.imbPct) * 100
+    : 0;
+  const sfDropPct = statM.sf > 0
+    ? ((statM.sf - adapM.sf) / statM.sf) * 100
+    : 0;
+
+  const uniqueChroms = new Set(parsed.bins.map((b) => formatChromLabel(b.chrom)));
+  const totalBp = parsed.bins.reduce((acc, b) => acc + b.spanBp, 0);
+
+  if (pill) {
+    pill.textContent = parsed.format === "SAM"
+      ? `SAM · ${fmtNum(parsed.readCount)} reads → ${fmtNum(parsed.bins.length)} 50-kb bins`
+      : `TSV · ${fmtNum(parsed.bins.length)} regions`;
+  }
+
+  document.getElementById("lab-kpi-static-sf").textContent = `${statM.sf.toFixed(2)}x`;
+  document.getElementById("lab-kpi-static-sub").textContent = `CV ${statM.cvPct.toFixed(1)}% · Imb ${statM.imbPct.toFixed(1)}%`;
+
+  document.getElementById("lab-kpi-adap-sf").textContent = `${adapM.sf.toFixed(2)}x`;
+  document.getElementById("lab-kpi-adap-sub").textContent = `CV ${adapM.cvPct.toFixed(1)}% · Imb ${adapM.imbPct.toFixed(1)}%`;
+
+  const dropEl = document.getElementById("lab-kpi-drop");
+  dropEl.textContent = `${imbDropPct >= 0 ? "-" : "+"}${Math.abs(imbDropPct).toFixed(1)}%`;
+  dropEl.classList.toggle("positive", imbDropPct >= 0);
+  document.getElementById("lab-kpi-drop-sub").textContent = `SF drop ${sfDropPct >= 0 ? "-" : "+"}${Math.abs(sfDropPct).toFixed(1)}%`;
+
+  document.getElementById("lab-kpi-regions").textContent = `${fmtNum(parsed.bins.length)} ${parsed.format === "SAM" ? "bins" : "rows"}`;
+  document.getElementById("lab-kpi-regions-sub").textContent = `${uniqueChroms.size} chroms · ${(totalBp / 1e6).toFixed(2)} Mbp`;
+
+  document.getElementById("hdr-lab-static").textContent = `Static Uniform [p, q] (SF ${statM.sf.toFixed(2)}x, CV ${statM.cvPct.toFixed(1)}%)`;
+  document.getElementById("hdr-lab-adap").textContent = `Adaptive Prefix-Sum (SF ${adapM.sf.toFixed(2)}x, CV ${adapM.cvPct.toFixed(1)}%)`;
+
+  const maxLoad = Math.max(1, ...statRes.loads, ...adapRes.loads);
+  const renderLabBars = (loads, cls, markStraggler) => {
+    const localMax = Math.max(...loads);
+    const total = Math.max(1, loads.reduce((a, b) => a + b, 0));
+    return loads.map((ld, i) => {
+      const share = ((ld / total) * 100).toFixed(1);
+      const isStraggler = markStraggler && ld === localMax && statM.sf > 1.15;
+      const tag = isStraggler ? `<span class="straggler-tag">Straggler</span>` : "";
+      return `
+        <div class="bar-row">
+          <div class="bar-meta">
+            <span><strong>Mapper ${i}</strong>${tag}</span>
+            <span>${escapeHtml(fmtCompactLoad(ld, parsed.unit))} (<strong>${escapeHtml(share)}%</strong>)</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill ${cls}" data-target-w="${((ld / maxLoad) * 100).toFixed(1)}" style="width:0%"></div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  };
+
+  document.getElementById("lab-bars-static").innerHTML = renderLabBars(statRes.loads, "fill-amber", true);
+  document.getElementById("lab-bars-adap").innerHTML = renderLabBars(adapRes.loads, "fill-accent", false);
+  animateBarsIn(document.getElementById("lab-bars-wrap"));
+
+  const totalAdapW = Math.max(1, adapRes.loads.reduce((a, b) => a + b, 0));
+  document.getElementById("lab-splits-tbody").innerHTML = adapRes.buckets.map((regs, i) => {
+    const spanBp = regs.reduce((acc, r) => acc + r.spanBp, 0);
+    const load = adapRes.loads[i];
+    const share = ((load / totalAdapW) * 100).toFixed(1);
+    const intervalsHtml = regs.length
+      ? regs.map((r) => `<code>${escapeHtml(formatChromLabel(r.chrom))}:${fmtNum(r.start)}–${fmtNum(r.end)}</code>`).join(" ")
+      : `<span class="sub-chrom">—</span>`;
+    return `
+      <tr>
+        <td><strong>M${i}</strong></td>
+        <td>${intervalsHtml}</td>
+        <td class="num">${regs.length}</td>
+        <td class="num">${fmtNum(spanBp)}</td>
+        <td class="num">${escapeHtml(fmtCompactLoad(load, parsed.unit))}</td>
+        <td class="num impact-col impact-teal">${escapeHtml(share)}%</td>
+      </tr>
+    `;
+  }).join("");
+}
+
+/* --- Section B: Phase 2 (SeqClust) Bitmask Intersection + Bottom-Up Merging --- */
+
+function buildSeqClustDataset() {
+  const loci = [
+    {
+      chrom: "chr1",
+      start: 2100001,
+      seqs: {
+        NA12878: "ACGTTAGCTAGCGTACGTAGTCATGTCGGAATTCCGGCGGAACCATGC",
+        NA12891: "ACGTTAGCTAGCGTACGTAGTCATGCCGGAATTCCGGCTTCGAAATGC",
+        NA12892: "ACGTTAGCTAGCGTACGTAGCGCTACCGGAATTCCGGCGGAACCATGC",
+        HG00096: "ACGTTAGCTAACGTACGTAGCGCTACCGGAATTCCGGCGGAACCATGC"
+      }
+    },
+    {
+      chrom: "chr20",
+      start: 1050001,
+      seqs: {
+        NA12878: "GGCTAGCTAAACGT" + "TTGGCCA" + "CCGA" + "GCTAG",
+        NA12891: "GGCTAGCTAAACGT" + "TTGGCCA" + "AATC" + "GCTAG",
+        NA12892: "GGCTAGCTATTGCA" + "TTGGCCA" + "CCGA" + "GCTAG",
+        HG00096: "GGCTAGCTAAACGT" + "TTGGCCA" + "AATC" + "GCTAG"
+      }
+    }
+  ];
+
+  const positions = [];
+  for (const locus of loci) {
+    const len = locus.seqs.NA12878.length;
+    for (let i = 0; i < len; i++) {
+      const alleles = {};
+      for (const s of SEQCLUST_SAMPLES) {
+        const base = locus.seqs[s.id][i];
+        alleles[base] = (alleles[base] || 0) | s.bit;
+      }
+      positions.push({ chrom: locus.chrom, pos: locus.start + i, alleles });
+    }
+  }
+  return positions;
+}
+
+const SEQCLUST_DEMO_POSITIONS = buildSeqClustDataset();
+
+function popcountBits(mask) {
+  let m = mask >>> 0;
+  let c = 0;
+  while (m) {
+    c += m & 1;
+    m >>>= 1;
+  }
+  return c;
+}
+
+function parseGenomicRangeFilter(input) {
+  const raw = String(input || "").trim();
+  if (!raw || /^all$/i.test(raw)) return null;
+  const cleaned = raw.replace(/,/g, "");
+  const m = cleaned.match(/^([^:\s]+)(?::(\d+)(?:-(\d+))?)?$/);
+  if (!m) return { invalid: true, raw };
+  const chromNorm = formatChromLabel(m[1]).toLowerCase();
+  const start = m[2] ? parseInt(m[2], 10) : 1;
+  const end = m[3] ? parseInt(m[3], 10) : (m[2] ? start : Number.MAX_SAFE_INTEGER);
+  return {
+    invalid: false,
+    chromNorm,
+    start: Math.min(start, end),
+    end: Math.max(start, end)
+  };
+}
+
+function runSeqClustAlgorithm(positions, minShared, maxOverlap) {
+  const byChrom = new Map();
+  for (const p of positions) {
+    if (!byChrom.has(p.chrom)) byChrom.set(p.chrom, []);
+    byChrom.get(p.chrom).push(p);
+  }
+
+  const allPatterns = [];
+  let bitmaskOps = 0;
+
+  for (const [chrom, list] of byChrom.entries()) {
+    list.sort((a, b) => a.pos - b.pos);
+
+    // Level 0: Exact base-level bitmask runs (contiguous positions sharing identical mask)
+    const exactRuns = [];
+    const activeByMask = new Map();
+
+    for (const p of list) {
+      const nextActive = new Map();
+      for (const [base, mask] of Object.entries(p.alleles)) {
+        if (popcountBits(mask) < minShared) continue;
+        const prev = activeByMask.get(mask);
+        if (prev && prev.end + 1 === p.pos) {
+          prev.end = p.pos;
+          prev.seq += base;
+          nextActive.set(mask, prev);
+        } else {
+          const seg = { chrom, start: p.pos, end: p.pos, seq: base, mask };
+          exactRuns.push(seg);
+          nextActive.set(mask, seg);
+        }
+      }
+      activeByMask.clear();
+      for (const [k, v] of nextActive.entries()) activeByMask.set(k, v);
+    }
+
+    exactRuns.sort((a, b) => a.start - b.start || b.mask - a.mask);
+
+    // Level 1: Bottom-up pairwise contiguous bitmask intersection (A.end + 1 === B.start)
+    const level1Map = new Map();
+    const keyOf = (s) => `${s.start}:${s.end}:${s.mask}`;
+    for (let i = 0; i < exactRuns.length; i++) {
+      const a = exactRuns[i];
+      for (let j = 0; j < exactRuns.length; j++) {
+        if (i === j) continue;
+        const b = exactRuns[j];
+        if (a.end + 1 !== b.start) continue;
+        bitmaskOps += 1;
+        const inter = a.mask & b.mask;
+        if (popcountBits(inter) >= minShared) {
+          const merged = { chrom, start: a.start, end: b.end, seq: a.seq + b.seq, mask: inter };
+          level1Map.set(keyOf(merged), merged);
+        }
+      }
+    }
+
+    // Level 2+: Overlap-bounded bottom-up consolidation over Level 1 patterns
+    if (maxOverlap > 0) {
+      let changed = true;
+      let guard = 0;
+      while (changed && guard < 12) {
+        changed = false;
+        guard += 1;
+        const arr = Array.from(level1Map.values());
+        for (let i = 0; i < arr.length; i++) {
+          const a = arr[i];
+          for (let j = 0; j < arr.length; j++) {
+            if (i === j) continue;
+            const b = arr[j];
+            if (a.start >= b.start || a.end >= b.end) continue;
+            const ov = a.end - b.start + 1;
+            if (ov < 0 || ov > maxOverlap) continue;
+            if (ov > 0 && a.seq.slice(a.seq.length - ov) !== b.seq.slice(0, ov)) continue;
+            bitmaskOps += 1;
+            const inter = a.mask & b.mask;
+            if (popcountBits(inter) < minShared) continue;
+            const merged = {
+              chrom,
+              start: a.start,
+              end: b.end,
+              seq: a.seq + b.seq.slice(ov),
+              mask: inter
+            };
+            const k = keyOf(merged);
+            if (!level1Map.has(k)) {
+              level1Map.set(k, merged);
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+
+    // Union exact conserved runs + bottom-up merged patterns, deduplicate & prune subsumed
+    const combined = new Map();
+    for (const s of exactRuns) combined.set(keyOf(s), s);
+    for (const s of level1Map.values()) combined.set(keyOf(s), s);
+    const uniq = Array.from(combined.values());
+
+    const maximal = uniq.filter((p) => {
+      return !uniq.some((q) => {
+        if (q === p) return false;
+        const covers = q.start <= p.start && q.end >= p.end;
+        const supersetMask = (q.mask & p.mask) === p.mask;
+        const strictlyBetter = q.start < p.start || q.end > p.end || q.mask !== p.mask;
+        return covers && supersetMask && strictlyBetter;
+      });
+    });
+
+    maximal.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start) || b.mask - a.mask);
+    allPatterns.push(...maximal);
+  }
+
+  return { patterns: allPatterns, bitmaskOps };
+}
+
+function renderSampleBitmapChips(mask, customSamples) {
+  const hex = `0x${(mask >>> 0).toString(16).toUpperCase()}`;
+  const chips = [];
+  if (Array.isArray(customSamples) && customSamples.length) {
+    customSamples.forEach((name, idx) => {
+      chips.push(`<span class="sample-chip s${idx % 4}">${escapeHtml(name)}</span>`);
+    });
+  } else {
+    for (const s of SEQCLUST_SAMPLES) {
+      if ((mask & s.bit) !== 0) {
+        chips.push(`<span class="sample-chip ${s.cls}">${escapeHtml(s.id)}</span>`);
+      }
+    }
+  }
+  return `<div class="bitmap-cell"><code>${escapeHtml(hex)}</code>${chips.join("")}</div>`;
+}
+
+function renderSeqClust() {
+  const minSharedEl = document.getElementById("sc-min-shared");
+  const maxOverlapEl = document.getElementById("sc-max-overlap");
+  const rangeEl = document.getElementById("sc-range-filter");
+  if (!minSharedEl || !maxOverlapEl || !rangeEl) return;
+
+  const minShared = parseInt(minSharedEl.value, 10) || 2;
+  const maxOverlap = parseInt(maxOverlapEl.value, 10) || 0;
+  const rangeFilter = parseGenomicRangeFilter(rangeEl.value);
+
+  document.querySelectorAll(".range-chip").forEach((chip) => {
+    const active = chip.dataset.range.toLowerCase() === String(rangeEl.value || "All").trim().toLowerCase();
+    chip.classList.toggle("active", active);
+  });
+
+  const tbody = document.getElementById("seqclust-tbody");
+  const summaryEl = document.getElementById("seqclust-summary");
+
+  if (rangeFilter && rangeFilter.invalid) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-row-cell">Invalid range format "${escapeHtml(rangeFilter.raw)}". Use <code>All</code> or <code>chr1:2100001-2100030</code>.</td></tr>`;
+    summaryEl.innerHTML = `<strong>Range Parser:</strong> Enter <code>All</code>, a chromosome (<code>chr1</code>), or an interval (<code>chr1:2100001-2100030</code>).`;
+    return;
+  }
+
+  if (importedSeqClust) {
+    const totalSamples = importedSeqClust.totalSamples || 4;
+    const filtered = importedSeqClust.patterns.filter((p) => {
+      if (p.sharedCount < minShared) return false;
+      if (!rangeFilter) return true;
+      const cNorm = formatChromLabel(p.chrom).toLowerCase();
+      return cNorm === rangeFilter.chromNorm && p.end >= rangeFilter.start && p.start <= rangeFilter.end;
+    });
+
+    if (!filtered.length) {
+      const emptyMsg = importedSeqClust.patterns.length === 0
+        ? "Imported Phase 2 summary metrics (per-pattern array not embedded in file). See summary below or click Reset to Interactive Demo."
+        : "No imported SeqClust patterns match the current filters.";
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-row-cell">${escapeHtml(emptyMsg)}</td></tr>`;
+    } else {
+      tbody.innerHTML = filtered.map((p, idx) => `
+        <tr>
+          <td><code>${escapeHtml(p.id || `P2-${String(idx + 1).padStart(3, "0")}`)}</code></td>
+          <td><code>${escapeHtml(formatChromLabel(p.chrom))}:${fmtNum(p.start)}–${fmtNum(p.end)}</code></td>
+          <td class="num">${fmtNum(p.lengthBp)} bp</td>
+          <td><span class="seq-code">${escapeHtml(p.seq)}</span></td>
+          <td>${renderSampleBitmapChips(p.mask, p.samples)}</td>
+          <td class="num impact-col impact-teal">${escapeHtml(p.sharedCount)} / ${escapeHtml(totalSamples)}</td>
+        </tr>
+      `).join("");
+    }
+    summaryEl.innerHTML = `<strong>Imported Phase 2 Summary (${escapeHtml(importedSeqClust.fileName)}):</strong> Showing <strong>${fmtNum(filtered.length)}</strong> of ${fmtNum(importedSeqClust.totalReported)} clustered patterns.${importedSeqClust.note ? ` ${escapeHtml(importedSeqClust.note)}` : ""}`;
+    return;
+  }
+
+  const filteredPos = SEQCLUST_DEMO_POSITIONS.filter((p) => {
+    if (!rangeFilter) return true;
+    return formatChromLabel(p.chrom).toLowerCase() === rangeFilter.chromNorm
+      && p.pos >= rangeFilter.start
+      && p.pos <= rangeFilter.end;
+  });
+
+  if (!filteredPos.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-row-cell">No profiled positions fall inside <code>${escapeHtml(rangeEl.value)}</code>. Try <code>chr1:2100001-2100030</code> or <code>All</code>.</td></tr>`;
+    summaryEl.innerHTML = `<strong>SeqClust Output:</strong> 0 positions in selected genomic window.`;
+    return;
+  }
+
+  const { patterns, bitmaskOps } = runSeqClustAlgorithm(filteredPos, minShared, maxOverlap);
+
+  if (!patterns.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-row-cell">No shared patterns meet Min Shared Samples = ${escapeHtml(minShared)}.</td></tr>`;
+  } else {
+    tbody.innerHTML = patterns.map((p, idx) => {
+      const len = p.end - p.start + 1;
+      const cnt = popcountBits(p.mask);
+      return `
+        <tr>
+          <td><code>P2-${String(idx + 1).padStart(3, "0")}</code></td>
+          <td><code>${escapeHtml(formatChromLabel(p.chrom))}:${fmtNum(p.start)}–${fmtNum(p.end)}</code></td>
+          <td class="num">${fmtNum(len)} bp</td>
+          <td><span class="seq-code">${escapeHtml(p.seq)}</span></td>
+          <td>${renderSampleBitmapChips(p.mask)}</td>
+          <td class="num impact-col ${cnt === 4 ? "impact-pos" : "impact-teal"}">${cnt} / 4</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  const longest = patterns.reduce((best, p) => (!best || (p.end - p.start) > (best.end - best.start) ? p : best), null);
+  const conservedAll4 = patterns.filter((p) => p.mask === 15).reduce((acc, p) => acc + (p.end - p.start + 1), 0);
+  const longestText = longest
+    ? `<strong>${longest.end - longest.start + 1} bp</strong> (<code>${escapeHtml(formatChromLabel(longest.chrom))}:${fmtNum(longest.start)}–${fmtNum(longest.end)}</code>, <code>0x${longest.mask.toString(16).toUpperCase()}</code>)`
+    : "—";
+  summaryEl.innerHTML = `
+    <strong>SeqClust Bitmask Summary:</strong> Discovered <strong>${fmtNum(patterns.length)}</strong> maximal shared patterns across <strong>${fmtNum(filteredPos.length)} bp</strong> (mode: <code>${maxOverlap === 0 ? "0 bp contiguous" : "1 bp overlap"}</code>, <code>${fmtNum(bitmaskOps)}</code> integer bitwise intersections). Longest shared motif: ${longestText} · Strict 4/4 conserved bases: <strong>${fmtNum(conservedAll4)} bp</strong>.
+  `;
+}
+
+function tryImportPhase2Json(obj, fileName) {
+  const lname = String(fileName || "").toLowerCase();
+  const phaseStr = String(obj.phase || obj.algorithm || obj.module || "").toLowerCase();
+  const rawList = obj.shared_patterns || obj.patterns || obj.clusters || (obj.seqclust && (obj.seqclust.shared_patterns || obj.seqclust.patterns));
+  const looksPhase2 = lname.includes("seqclust") || lname.includes("p2_")
+    || phaseStr.includes("seqclust") || phaseStr.includes("phase2") || phaseStr.includes("phase 2")
+    || Array.isArray(rawList) || (obj.seqclust && typeof obj.seqclust === "object");
+  if (!looksPhase2) return false;
+
+  const list = Array.isArray(rawList) ? rawList : [];
+  const sampleNames = Array.isArray(obj.samples || obj.sample_ids) ? (obj.samples || obj.sample_ids) : [];
+  const totalSamples = toFiniteNumber(obj.num_samples || obj.sample_count || sampleNames.length, 4);
+
+  const normalized = list.slice(0, 200).map((item, idx) => {
+    const chrom = item.chrom || item.chromosome || "chr1";
+    const start = toFiniteNumber(item.start || item.start_pos || item.pos, idx + 1);
+    const end = toFiniteNumber(item.end || item.end_pos, start);
+    const seq = String(item.sequence || item.shared_sequence || item.consensus || item.seq || "—");
+    let mask = 0;
+    if (typeof item.sample_bitmap === "number") mask = item.sample_bitmap;
+    else if (typeof item.mask === "number") mask = item.mask;
+    else if (typeof item.bitmap === "number") mask = item.bitmap;
+    else if (typeof item.sample_bitmap === "string") mask = parseInt(item.sample_bitmap, 16) || parseInt(item.sample_bitmap, 2) || 0;
+    else if (typeof item.bitmap_hex === "string") mask = parseInt(item.bitmap_hex, 16) || 0;
+    const itemSamples = Array.isArray(item.samples || item.sample_ids) ? (item.samples || item.sample_ids) : null;
+    const sharedCount = toFiniteNumber(item.shared_count || item.sample_count || (itemSamples ? itemSamples.length : popcountBits(mask)), 2);
+    return {
+      id: item.pattern_id || item.id || `P2-${String(idx + 1).padStart(3, "0")}`,
+      chrom,
+      start,
+      end,
+      lengthBp: toFiniteNumber(item.length || item.length_bp, Math.max(1, end - start + 1)),
+      seq,
+      mask,
+      samples: itemSamples,
+      sharedCount
+    };
+  });
+
+  const summaryObj = obj.summary || obj.seqclust || {};
+  const totalReported = toFiniteNumber(
+    obj.total_patterns ?? obj.pattern_count ?? summaryObj.total_patterns ?? summaryObj.pattern_count,
+    normalized.length
+  );
+  const noteParts = [];
+  const elapsed = obj.elapsed_sec ?? summaryObj.elapsed_sec ?? obj.wall_clock_sec;
+  const minSh = obj.min_shared_samples ?? summaryObj.min_shared_samples;
+  const baseCnt = obj.total_bases_clustered ?? summaryObj.total_bases_clustered ?? obj.clustered_bases;
+  if (elapsed != null) noteParts.push(`Runtime: ${toFiniteNumber(elapsed)} s`);
+  if (minSh != null) noteParts.push(`Min Shared: ${toFiniteNumber(minSh)}`);
+  if (baseCnt != null) noteParts.push(`Clustered Bases: ${fmtNum(toFiniteNumber(baseCnt))}`);
+
+  importedSeqClust = {
+    fileName,
+    patterns: normalized,
+    totalReported,
+    totalSamples,
+    note: noteParts.join(" · ")
+  };
+
+  const pill = document.getElementById("seqclust-source-pill");
+  const resetBtn = document.getElementById("btn-seqclust-reset");
+  if (pill) pill.textContent = `Imported (${fileName})`;
+  if (resetBtn) resetBtn.hidden = false;
+  renderSeqClust();
+  return true;
+}
+
+/* --- Section C: Phase 3 (ContigClust) Feature Classification & Single-Pass Segmentation --- */
+
+function buildContigClustProfile() {
+  const startPos = 2100101;
+  const seqStr =
+    "ATGCTAGCTAGCATCGATCG" + // 0..19   (20 bp) Conserved match
+    "GCGGCGCGCCGCGGCGCG" +   // 20..37  (18 bp) High-GC conserved
+    "ACTGCTAGTCAGTA" +       // 38..51  (14 bp) Borderline variant ramp (13% -> 26%)
+    "GTCAGTCCAGTCAT" +       // 52..65  (14 bp) Strong variant hotspot (29% -> 36%)
+    "TTTTTTTTAAAAAAAA" +     // 66..81  (16 bp) Indel-enriched homopolymer (10% -> 24%)
+    "ATATCGATATCGATCG" +     // 82..97  (16 bp) Low-quality complex repeat
+    "GCTAGCATGCAT" +         // 98..109 (12 bp) Conserved flank
+    "CGGCCGCGCG";            // 110..119 (10 bp) High-GC motif
+
+  const bases = [];
+  for (let i = 0; i < 120; i++) {
+    const refBase = seqStr[i] || "A";
+    let depth = 32;
+    let misRate = 0.03;
+    let indelRate = 0.01;
+    let lowQualPct = 4;
+
+    if (i < 20) {
+      depth = 30 + (i % 5);
+      misRate = 0.02 + (i % 3) * 0.01;
+      indelRate = 0.008;
+      lowQualPct = 3;
+    } else if (i < 38) {
+      depth = 34 + (i % 6);
+      misRate = 0.03 + (i % 3) * 0.01;
+      indelRate = 0.01;
+      lowQualPct = 4;
+    } else if (i < 52) {
+      // Smooth mismatch ramp across default 20% threshold
+      const t = (i - 38) / 13;
+      depth = 28 + (i % 4);
+      misRate = 0.13 + t * 0.13;
+      indelRate = 0.02;
+      lowQualPct = 7;
+    } else if (i < 66) {
+      depth = 26 + (i % 5);
+      misRate = 0.29 + ((i - 52) % 4) * 0.022;
+      indelRate = 0.03;
+      lowQualPct = 9;
+    } else if (i < 82) {
+      // Smooth indel ramp across default 15% threshold
+      const t = (i - 66) / 15;
+      depth = 24 + (i % 5);
+      misRate = 0.05;
+      indelRate = 0.10 + t * 0.15;
+      lowQualPct = 11;
+    } else if (i < 98) {
+      depth = 15 + (i % 4);
+      misRate = 0.24 + (i % 3) * 0.02;
+      indelRate = 0.14 + (i % 3) * 0.02;
+      lowQualPct = 36 + (i % 4) * 3;
+    } else if (i < 110) {
+      depth = 31 + (i % 4);
+      misRate = 0.03;
+      indelRate = 0.01;
+      lowQualPct = 4;
+    } else {
+      depth = 35 + (i % 4);
+      misRate = 0.03;
+      indelRate = 0.01;
+      lowQualPct = 5;
+    }
+
+    const cigarMismatch = Math.round(depth * misRate);
+    const cigarIndelTotal = Math.round(depth * indelRate);
+    const cigarDel = Math.ceil(cigarIndelTotal * 0.6);
+    const cigarIns = cigarIndelTotal - cigarDel;
+    const cigarMatch = Math.max(0, depth - cigarMismatch - cigarIndelTotal);
+
+    bases.push({
+      chrom: "chr1",
+      pos: startPos + i,
+      refBase,
+      depth,
+      cigarMatch,
+      cigarMismatch,
+      cigarDel,
+      cigarIns,
+      lowQualPct,
+      gcPct: 50
+    });
+  }
+
+  // Compute local 7-bp sliding GC% for accurate CpG / high-GC window detection
+  for (let i = 0; i < bases.length; i++) {
+    const lo = Math.max(0, i - 3);
+    const hi = Math.min(bases.length - 1, i + 3);
+    let gc = 0;
+    for (let j = lo; j <= hi; j++) {
+      if (bases[j].refBase === "G" || bases[j].refBase === "C") gc += 1;
+    }
+    bases[i].gcPct = +((gc / (hi - lo + 1)) * 100).toFixed(1);
+  }
+  return bases;
+}
+
+const CONTIGCLUST_DEMO_BASES = buildContigClustProfile();
+
+function classifyContigBase(b, mismatchThresh, indelThresh) {
+  const depth = Math.max(1, b.depth);
+  const misPct = (b.cigarMismatch / depth) * 100;
+  const indelPct = ((b.cigarDel + b.cigarIns) / depth) * 100;
+  if (b.lowQualPct >= 30 || b.depth < 8 || (misPct >= mismatchThresh && indelPct >= indelThresh)) {
+    return "LOW_QUALITY_COMPLEX";
+  }
+  if (indelPct >= indelThresh) return "INDEL_ENRICHED";
+  if (misPct >= mismatchThresh) return "VARIANT_MISMATCH_RICH";
+  if (b.gcPct >= 60) return "HIGH_GC_CONSERVED";
+  return "CONSERVED_MATCH";
+}
+
+function runContigClustSegmentation(bases, mismatchThresh, indelThresh) {
+  const contigs = [];
+  let cur = null;
+
+  const finalize = (c) => {
+    const n = c.bases.length;
+    const sumDepth = c.bases.reduce((a, b) => a + b.depth, 0);
+    const sumMatch = c.bases.reduce((a, b) => a + b.cigarMatch, 0);
+    const sumMis = c.bases.reduce((a, b) => a + b.cigarMismatch, 0);
+    const sumIndel = c.bases.reduce((a, b) => a + b.cigarDel + b.cigarIns, 0);
+    const sumGc = c.bases.reduce((a, b) => a + b.gcPct, 0);
+    const denom = Math.max(1, sumDepth);
+    return {
+      id: `CC-${String(contigs.length + 1).padStart(2, "0")}`,
+      chrom: c.chrom,
+      start: c.start,
+      end: c.end,
+      lengthBp: n,
+      featureClass: c.featureClass,
+      consensusSeq: c.bases.map((b) => b.refBase).join(""),
+      meanDepth: +(sumDepth / n).toFixed(1),
+      matchPct: +((sumMatch / denom) * 100).toFixed(1),
+      mismatchPct: +((sumMis / denom) * 100).toFixed(1),
+      indelPct: +((sumIndel / denom) * 100).toFixed(1),
+      gcPct: +(sumGc / n).toFixed(1)
+    };
+  };
+
+  for (const b of bases) {
+    const cls = classifyContigBase(b, mismatchThresh, indelThresh);
+    if (cur && cur.chrom === b.chrom && cur.end + 1 === b.pos && cur.featureClass === cls) {
+      cur.end = b.pos;
+      cur.bases.push(b);
+    } else {
+      if (cur) contigs.push(finalize(cur));
+      cur = { chrom: b.chrom, start: b.pos, end: b.pos, featureClass: cls, bases: [b] };
+    }
+  }
+  if (cur) contigs.push(finalize(cur));
+  return contigs;
+}
+
+function updateContigDetailPanel(contig) {
+  const detailEl = document.getElementById("contig-detail");
+  if (!detailEl) return;
+  if (!contig) {
+    detailEl.textContent = "Hover or select any segment on the track to inspect consensus bases, depth, CIGAR ratios, and GC%.";
+    return;
+  }
+  const meta = CONTIG_CLASS_META[contig.featureClass] || CONTIG_CLASS_META.CONSERVED_MATCH;
+  detailEl.innerHTML = `
+    <strong>${escapeHtml(contig.id)}</strong> ·
+    <code>${escapeHtml(formatChromLabel(contig.chrom))}:${fmtNum(contig.start)}–${fmtNum(contig.end)}</code> (${fmtNum(contig.lengthBp)} bp) ·
+    <span class="class-badge ${meta.badge}">${escapeHtml(contig.featureClass)}</span> ·
+    Depth <strong>${contig.meanDepth.toFixed(1)}x</strong> ·
+    Match <strong>${contig.matchPct.toFixed(1)}%</strong> / Mis <strong>${contig.mismatchPct.toFixed(1)}%</strong> / Indel <strong>${contig.indelPct.toFixed(1)}%</strong> ·
+    GC <strong>${contig.gcPct.toFixed(1)}%</strong> ·
+    Consensus: <span class="seq-code">${escapeHtml(contig.consensusSeq)}</span>
+  `;
+}
+
+function selectContigById(id) {
+  selectedContigId = id;
+  document.querySelectorAll(".contig-seg").forEach((el) => {
+    el.classList.toggle("selected", el.dataset.contigId === id);
+  });
+  document.querySelectorAll("tr.contig-row").forEach((el) => {
+    el.classList.toggle("selected", el.dataset.contigId === id);
+  });
+  const found = currentContigs.find((c) => c.id === id) || null;
+  updateContigDetailPanel(found);
+}
+
+function renderContigClust() {
+  const misEl = document.getElementById("cc-mismatch");
+  const indelEl = document.getElementById("cc-indel");
+  const filterEl = document.getElementById("cc-class-filter");
+  if (!misEl || !indelEl || !filterEl) return;
+
+  const mismatchThresh = parseInt(misEl.value, 10) || 20;
+  const indelThresh = parseInt(indelEl.value, 10) || 15;
+  const classFilter = filterEl.value || "ALL";
+  document.getElementById("val-cc-mismatch").textContent = `${mismatchThresh}%`;
+  document.getElementById("val-cc-indel").textContent = `${indelThresh}%`;
+
+  const allContigs = importedContigClust
+    ? importedContigClust.contigs
+    : runContigClustSegmentation(CONTIGCLUST_DEMO_BASES, mismatchThresh, indelThresh);
+
+  currentContigs = allContigs;
+  const visibleContigs = classFilter === "ALL"
+    ? allContigs
+    : allContigs.filter((c) => c.featureClass === classFilter);
+
+  const trackEl = document.getElementById("contig-track");
+  const axisEl = document.getElementById("contig-axis");
+  const tbody = document.getElementById("contigclust-tbody");
+  const summaryEl = document.getElementById("contigclust-summary");
+  const tipEl = document.getElementById("contig-tooltip");
+  if (tipEl) tipEl.hidden = true;
+
+  if (!allContigs.length) {
+    trackEl.innerHTML = "";
+    axisEl.innerHTML = "";
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-row-cell">No contig segments available.</td></tr>`;
+    summaryEl.innerHTML = importedContigClust
+      ? `<strong>Imported Phase 3 Summary (${escapeHtml(importedContigClust.fileName)}):</strong> ${escapeHtml(importedContigClust.note || "Summary loaded.")}`
+      : "No contigs segmented.";
+    updateContigDetailPanel(null);
+    return;
+  }
+
+  const trackTotalBp = allContigs.reduce((acc, c) => acc + Math.max(1, c.lengthBp), 0);
+  trackEl.innerHTML = allContigs.map((c) => {
+    const meta = CONTIG_CLASS_META[c.featureClass] || CONTIG_CLASS_META.CONSERVED_MATCH;
+    const dimmed = classFilter !== "ALL" && c.featureClass !== classFilter;
+    const selected = selectedContigId === c.id;
+    const share = Math.max(1, c.lengthBp) / Math.max(1, trackTotalBp);
+    const label = share >= 0.07 ? c.id : "";
+    const narrowMobile = share < 0.16 ? " seg-narrow-mobile" : "";
+    return `
+      <button
+        type="button"
+        class="contig-seg ${meta.seg}${narrowMobile}${dimmed ? " dimmed" : ""}${selected ? " selected" : ""}"
+        style="flex:${Math.max(1, c.lengthBp)} 0 0"
+        data-contig-id="${escapeHtml(c.id)}"
+        role="listitem"
+        aria-label="${escapeHtml(`${c.id} ${formatChromLabel(c.chrom)}:${c.start}-${c.end} ${c.featureClass} ${c.lengthBp} bp`)}"
+      >${label ? `<span class="contig-seg-label">${escapeHtml(label)}</span>` : ""}</button>
+    `;
+  }).join("");
+
+  const first = allContigs[0];
+  const last = allContigs[allContigs.length - 1];
+  const totalBp = allContigs.reduce((acc, c) => acc + c.lengthBp, 0);
+  const midPos = Math.round((first.start + last.end) / 2);
+  axisEl.innerHTML = `
+    <span>${escapeHtml(formatChromLabel(first.chrom))}:${fmtNum(first.start)}</span>
+    <span>Mid: ${fmtNum(midPos)} (${fmtNum(totalBp)} bp · ${fmtNum(allContigs.length)} contigs)</span>
+    <span>${escapeHtml(formatChromLabel(last.chrom))}:${fmtNum(last.end)}</span>
+  `;
+
+  if (!visibleContigs.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-row-cell">No contigs classified as <code>${escapeHtml(classFilter)}</code> under current thresholds (${mismatchThresh}% mismatch / ${indelThresh}% indel).</td></tr>`;
+  } else {
+    tbody.innerHTML = visibleContigs.map((c) => {
+      const meta = CONTIG_CLASS_META[c.featureClass] || CONTIG_CLASS_META.CONSERVED_MATCH;
+      const selected = selectedContigId === c.id;
+      return `
+        <tr class="contig-row${selected ? " selected" : ""}" data-contig-id="${escapeHtml(c.id)}">
+          <td><code>${escapeHtml(c.id)}</code></td>
+          <td><code>${escapeHtml(formatChromLabel(c.chrom))}:${fmtNum(c.start)}–${fmtNum(c.end)}</code></td>
+          <td class="num">${fmtNum(c.lengthBp)} bp</td>
+          <td><span class="class-badge ${meta.badge}">${escapeHtml(c.featureClass)}</span></td>
+          <td><span class="seq-code">${escapeHtml(c.consensusSeq)}</span></td>
+          <td class="num">${c.meanDepth.toFixed(1)}x</td>
+          <td class="num">${c.matchPct.toFixed(1)}% / ${c.mismatchPct.toFixed(1)}% / ${c.indelPct.toFixed(1)}%</td>
+          <td class="num">${c.gcPct.toFixed(1)}%</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  // Bind hover tooltip + click selection on track segments & table rows
+  const wrap = document.getElementById("contig-track-wrap");
+  const showSegTip = (segBtn) => {
+    const c = allContigs.find((x) => x.id === segBtn.dataset.contigId);
+    if (!c || !tipEl || !wrap) return;
+    const seqPreview = c.consensusSeq.length > 24 ? `${c.consensusSeq.slice(0, 24)}…` : c.consensusSeq;
+    tipEl.innerHTML = `
+      <strong>${escapeHtml(c.id)} · ${escapeHtml(c.featureClass)}</strong>
+      ${escapeHtml(formatChromLabel(c.chrom))}:${fmtNum(c.start)}–${fmtNum(c.end)} (${fmtNum(c.lengthBp)} bp)<br />
+      Depth: ${c.meanDepth.toFixed(1)}x · GC: ${c.gcPct.toFixed(1)}%<br />
+      Match ${c.matchPct.toFixed(1)}% · Mis ${c.mismatchPct.toFixed(1)}% · Indel ${c.indelPct.toFixed(1)}%<br />
+      Seq: ${escapeHtml(seqPreview)}
+    `;
+    tipEl.hidden = false;
+    const wRect = wrap.getBoundingClientRect();
+    const sRect = segBtn.getBoundingClientRect();
+    const center = sRect.left - wRect.left + sRect.width / 2;
+    const left = Math.min(wRect.width - tipEl.offsetWidth - 6, Math.max(6, center - tipEl.offsetWidth / 2));
+    tipEl.style.left = `${left}px`;
+    tipEl.style.top = `${sRect.height + 10}px`;
+  };
+
+  trackEl.querySelectorAll(".contig-seg").forEach((segBtn) => {
+    segBtn.addEventListener("mouseenter", () => showSegTip(segBtn));
+    segBtn.addEventListener("focus", () => showSegTip(segBtn));
+    segBtn.addEventListener("mouseleave", () => { if (tipEl) tipEl.hidden = true; });
+    segBtn.addEventListener("blur", () => { if (tipEl) tipEl.hidden = true; });
+    segBtn.addEventListener("click", () => {
+      selectContigById(segBtn.dataset.contigId);
+      showSegTip(segBtn);
+    });
+  });
+
+  tbody.querySelectorAll("tr.contig-row").forEach((row) => {
+    row.addEventListener("click", () => selectContigById(row.dataset.contigId));
+  });
+
+  const activeSelection = visibleContigs.find((c) => c.id === selectedContigId) || visibleContigs[0] || allContigs[0];
+  if (activeSelection) {
+    selectedContigId = activeSelection.id;
+    trackEl.querySelectorAll(".contig-seg").forEach((el) => el.classList.toggle("selected", el.dataset.contigId === selectedContigId));
+    tbody.querySelectorAll("tr.contig-row").forEach((el) => el.classList.toggle("selected", el.dataset.contigId === selectedContigId));
+    updateContigDetailPanel(activeSelection);
+  }
+
+  const compression = (totalBp / Math.max(1, allContigs.length)).toFixed(1);
+  if (importedContigClust) {
+    summaryEl.innerHTML = `<strong>Imported Phase 3 Summary (${escapeHtml(importedContigClust.fileName)}):</strong> Showing <strong>${fmtNum(visibleContigs.length)}</strong> of ${fmtNum(allContigs.length)} contigs (mean length <strong>${compression} bp</strong>).${importedContigClust.note ? ` ${escapeHtml(importedContigClust.note)}` : ""}`;
+  } else {
+    summaryEl.innerHTML = `<strong>ContigClust Single-Pass Summary:</strong> Segmented <strong>${fmtNum(totalBp)} profiled bases</strong> into <strong>${fmtNum(allContigs.length)}</strong> contiguous feature contigs (mean <strong>${compression} bp/contig</strong>, ${compression}x interval compaction) at <code>mismatch ≥ ${mismatchThresh}%</code> and <code>indel ≥ ${indelThresh}%</code>.`;
+  }
+}
+
+function tryImportPhase3Json(obj, fileName) {
+  const lname = String(fileName || "").toLowerCase();
+  const phaseStr = String(obj.phase || obj.algorithm || obj.module || "").toLowerCase();
+  const rawList = obj.contigs || obj.segments || (obj.contigclust && (obj.contigclust.contigs || obj.contigclust.segments));
+  const summaryObj = obj.summary || obj.contigclust || {};
+  const classDist = obj.class_distribution || obj.class_counts || summaryObj.class_distribution || summaryObj.class_counts;
+  const looksPhase3 = lname.includes("contigclust") || lname.includes("p3_")
+    || phaseStr.includes("contigclust") || phaseStr.includes("phase3") || phaseStr.includes("phase 3")
+    || Array.isArray(rawList) || (obj.contigclust && typeof obj.contigclust === "object")
+    || (classDist && typeof classDist === "object");
+  if (!looksPhase3) return false;
+
+  const list = Array.isArray(rawList) ? rawList : [];
+  const validClasses = new Set(Object.keys(CONTIG_CLASS_META));
+  const normalizeClass = (raw) => {
+    const up = String(raw || "CONSERVED_MATCH").toUpperCase().trim();
+    if (validClasses.has(up)) return up;
+    if (up.includes("GC")) return "HIGH_GC_CONSERVED";
+    if (up.includes("INDEL")) return "INDEL_ENRICHED";
+    if (up.includes("VAR") || up.includes("MISMATCH")) return "VARIANT_MISMATCH_RICH";
+    if (up.includes("LOW") || up.includes("COMPLEX")) return "LOW_QUALITY_COMPLEX";
+    return "CONSERVED_MATCH";
+  };
+
+  const normalized = list.slice(0, 200).map((item, idx) => {
+    const chrom = item.chrom || item.chromosome || "chr1";
+    const start = toFiniteNumber(item.start || item.start_pos, idx + 1);
+    const end = toFiniteNumber(item.end || item.end_pos, start);
+    const matchPct = toFiniteNumber(item.match_pct != null ? item.match_pct : (item.match_rate != null ? item.match_rate * 100 : 95), 95);
+    const mismatchPct = toFiniteNumber(item.mismatch_pct != null ? item.mismatch_pct : (item.mismatch_rate != null ? item.mismatch_rate * 100 : 3), 3);
+    const indelPct = toFiniteNumber(item.indel_pct != null ? item.indel_pct : (item.indel_rate != null ? item.indel_rate * 100 : 1), 1);
+    return {
+      id: item.contig_id || item.id || `CC-${String(idx + 1).padStart(2, "0")}`,
+      chrom,
+      start,
+      end,
+      lengthBp: toFiniteNumber(item.length || item.length_bp, Math.max(1, end - start + 1)),
+      featureClass: normalizeClass(item.feature_class || item.contig_class || item.class || item.label),
+      consensusSeq: String(item.consensus_seq || item.consensus || item.sequence || "—"),
+      meanDepth: toFiniteNumber(item.mean_depth || item.avg_depth || item.depth, 0),
+      matchPct,
+      mismatchPct,
+      indelPct,
+      gcPct: toFiniteNumber(item.gc_pct != null ? item.gc_pct : item.mean_gc_pct, 50)
+    };
+  });
+
+  const noteParts = [];
+  const totalContigs = toFiniteNumber(obj.total_contigs ?? obj.contig_count ?? summaryObj.total_contigs ?? summaryObj.contig_count, normalized.length);
+  if (totalContigs) noteParts.push(`Total Contigs: ${fmtNum(totalContigs)}`);
+  const elapsed = obj.elapsed_sec ?? summaryObj.elapsed_sec ?? obj.wall_clock_sec;
+  if (elapsed != null) noteParts.push(`Runtime: ${toFiniteNumber(elapsed)} s`);
+  if (classDist && typeof classDist === "object") {
+    const dist = Object.entries(classDist).map(([k, v]) => `${k}=${v}`).join(", ");
+    if (dist) noteParts.push(`Classes: ${dist}`);
+  }
+
+  importedContigClust = {
+    fileName,
+    contigs: normalized,
+    note: noteParts.join(" · ")
+  };
+  selectedContigId = normalized[0] ? normalized[0].id : null;
+
+  const pill = document.getElementById("contigclust-source-pill");
+  const resetBtn = document.getElementById("btn-contigclust-reset");
+  if (pill) pill.textContent = `Imported (${fileName})`;
+  if (resetBtn) resetBtn.hidden = false;
+  renderContigClust();
+  return true;
+}
+
+function initLiveLab() {
+  const inputText = document.getElementById("lab-input-text");
+  const mapperSlider = document.getElementById("lab-mappers");
+  if (!inputText || !mapperSlider) return;
+
+  // Pre-load skewed demo dataset on first visit
+  inputText.value = DEMO_SKEWED_TSV;
+  runLabPartitioning();
+
+  document.getElementById("btn-lab-demo").addEventListener("click", () => {
+    inputText.value = DEMO_SKEWED_TSV;
+    runLabPartitioning();
+    showToast("Loaded multi-chromosome skewed demo dataset (chr1 CNV, centromere, chr20, chr22, MT)");
+  });
+
+  document.getElementById("btn-lab-demo-sam").addEventListener("click", () => {
+    inputText.value = DEMO_SAMPLE_SAM;
+    runLabPartitioning();
+    showToast("Loaded sample SAM alignments (binned into 50-kb windows)");
+  });
+
+  document.getElementById("btn-lab-run").addEventListener("click", () => {
+    runLabPartitioning();
+    showToast("Recomputed Static vs. Adaptive partitioning");
+  });
+
+  mapperSlider.addEventListener("input", runLabPartitioning);
+
+  document.getElementById("lab-file-input").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      inputText.value = String(ev.target.result || "");
+      runLabPartitioning();
+      showToast(`Loaded ${file.name} into Partitioning Sandbox`);
+      e.target.value = "";
+    };
+    reader.readAsText(file);
+  });
+
+  // Phase 2 SeqClust controls
+  document.getElementById("sc-min-shared").addEventListener("change", renderSeqClust);
+  document.getElementById("sc-max-overlap").addEventListener("change", renderSeqClust);
+  document.getElementById("sc-range-filter").addEventListener("input", renderSeqClust);
+  document.querySelectorAll(".range-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      document.getElementById("sc-range-filter").value = chip.dataset.range;
+      renderSeqClust();
+    });
+  });
+  document.getElementById("btn-seqclust-reset").addEventListener("click", () => {
+    importedSeqClust = null;
+    document.getElementById("seqclust-source-pill").textContent = "Live Bitmask Engine";
+    document.getElementById("btn-seqclust-reset").hidden = true;
+    renderSeqClust();
+    showToast("Reset Phase 2 SeqClust explorer to interactive 4-sample cohort");
+  });
+  renderSeqClust();
+
+  // Phase 3 ContigClust controls
+  document.getElementById("cc-mismatch").addEventListener("input", renderContigClust);
+  document.getElementById("cc-indel").addEventListener("input", renderContigClust);
+  document.getElementById("cc-class-filter").addEventListener("change", renderContigClust);
+  document.getElementById("btn-contigclust-reset").addEventListener("click", () => {
+    importedContigClust = null;
+    selectedContigId = null;
+    document.getElementById("contigclust-source-pill").textContent = "Live Segmenter";
+    document.getElementById("btn-contigclust-reset").hidden = true;
+    renderContigClust();
+    showToast("Reset Phase 3 ContigClust explorer to interactive 120-bp locus");
+  });
+  renderContigClust();
 }
 
 window.addEventListener("DOMContentLoaded", init);

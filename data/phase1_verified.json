@@ -2,7 +2,7 @@
   "project": {
     "title": "GenoBalance",
     "subtitle": "Adaptive Genomic Partitioning & Heterogeneity-Aware Scheduling Prototype for Exact BAM Profiling on Hadoop YARN",
-    "scope": "Final Year Group Research Prototype — Phase 1 Validated Toward Peer-Reviewed Publication",
+    "scope": "Final Year Group Research Prototype — Phase 1 Validated on GCP Hadoop; Phases 2 (SeqClust) & 3 (ContigClust) Implemented",
     "repoUrl": "https://github.com/Anas7271/adaptive-genomic-bam-hadoop",
     "dataProvenance": "Verified 3-node GCP Apache Hadoop 3.3.6 YARN cluster telemetry & HDFS records"
   },
