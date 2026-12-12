@@ -6,25 +6,26 @@ GenoBalance — Final Year Group Research Project.
 Implements multi-sample shared nucleotide pattern discovery over the Phase 1
 18-column reusable base-profile repository (Parquet, TSV.GZ, or TSV):
 
-  1. Dominant allele calling per (chrom, pos, sample_id) with coverage and
-     allele-fraction thresholds.
+  1. Dominant allele calling per (chrom, pos, sample_id) with coverage,
+     allele-fraction, and strict heterozygous tie rejection thresholds.
   2. Arbitrary-precision compressed sample membership bitmasks with lossless
-     hex and run-length encoded (RLE) serialization.
+     hex and linear-time run-length encoded (RLE) serialization.
   3. Step 1: 1-base initial shared pattern groups retained at >= min_samples.
-  4. Step 2: Bottom-up iterative interval combination across 0-bp gap and
-     up to max_overlap (default 1-bp) overlapping adjacent intervals via
-     bitmask intersection, pruning redundant strict sub-patterns with identical
-     sample masks.
-  5. Step 3: Balanced Augmented Interval-Tree Index (`SeqClustIndex`) serialized
-     to JSON for O(log N + k) genomic range queries.
+  4. Step 2: Streaming left-to-right active-mask sweep-line algorithm capturing
+     all closed maximal shared motifs (including staggered-SNP overlapping
+     patterns) in linear O(L * S) time and O(S) working memory per chromosome.
+  5. Step 3: Compact Balanced Augmented Interval-Tree Index (`SeqClustIndex`)
+     serialized to JSON for O(k log N) worst-case genomic range queries.
 """
 
 from __future__ import annotations
 
 import argparse
 import gzip
+import heapq
 import json
-import os
+import math
+import re
 import sys
 import time
 from collections import defaultdict
@@ -65,8 +66,28 @@ PATTERN_TSV_COLUMNS: Tuple[str, ...] = (
     "sample_ids",
 )
 
+SUMMARY_SEQ_PREVIEW_LEN: int = 200
+_RLE_RUN_RE = re.compile(r"0+|1+")
 
-@dataclass(frozen=True, slots=True)
+
+if hasattr(int, "bit_count"):
+
+    def _popcount(x: int) -> int:
+        """Portable population count (Python 3.8+ compatible)."""
+        if x < 0:
+            raise ValueError("Sample bitmap mask must be non-negative.")
+        return x.bit_count()
+
+else:
+
+    def _popcount(x: int) -> int:
+        """Portable population count (Python 3.8+ compatible)."""
+        if x < 0:
+            raise ValueError("Sample bitmap mask must be non-negative.")
+        return bin(x).count("1")
+
+
+@dataclass(frozen=True)
 class Phase1Record:
     """Single 18-column base-level profile row emitted by Phase 1."""
 
@@ -90,7 +111,7 @@ class Phase1Record:
     gc_pct: float
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class SharedPattern:
     """Contiguous shared nucleotide pattern across a cohort subset."""
 
@@ -107,7 +128,7 @@ class SharedPattern:
 
     @property
     def sample_count(self) -> int:
-        return self.sample_mask.bit_count()
+        return _popcount(self.sample_mask)
 
 
 # ---------------------------------------------------------------------------
@@ -174,13 +195,17 @@ def _iter_tsv_file(path: Path) -> Iterator[Phase1Record]:
             if not checked_header:
                 checked_header = True
                 if _is_header_row(parts):
-                    name_to_idx = {name.strip(): idx for idx, name in enumerate(parts)}
-                    missing = [col for col in PHASE1_COLUMNS if col not in name_to_idx]
+                    name_to_idx = {
+                        name.strip().lower(): idx for idx, name in enumerate(parts)
+                    }
+                    missing = [
+                        col for col in PHASE1_COLUMNS if col.lower() not in name_to_idx
+                    ]
                     if missing:
                         raise ValueError(
                             f"{path}: header missing required Phase 1 columns: {missing}"
                         )
-                    col_idx = [name_to_idx[col] for col in PHASE1_COLUMNS]
+                    col_idx = [name_to_idx[col.lower()] for col in PHASE1_COLUMNS]
                     continue
             yield _parse_tsv_record(parts, col_idx)
 
@@ -195,7 +220,7 @@ def _iter_parquet_file(path: Path) -> Iterator[Phase1Record]:
         ) from exc
 
     parquet_file = pq.ParquetFile(str(path))
-    for batch in parquet_file.iter_batches(columns=list(PHASE1_COLUMNS)):
+    for batch in parquet_file.iter_batches(batch_size=32768, columns=list(PHASE1_COLUMNS)):
         cols = [batch.column(i).to_pylist() for i in range(18)]
         for i in range(batch.num_rows):
             yield Phase1Record(
@@ -220,17 +245,21 @@ def _iter_parquet_file(path: Path) -> Iterator[Phase1Record]:
             )
 
 
+def _iter_single_path(path: Path) -> Iterator[Phase1Record]:
+    if not path.exists():
+        raise FileNotFoundError(f"Phase 1 profile file not found: {path}")
+    if path.name.lower().endswith(".parquet"):
+        yield from _iter_parquet_file(path)
+    else:
+        yield from _iter_tsv_file(path)
+
+
 def iter_phase1_profiles(
     paths: Union[str, Path, Sequence[Union[str, Path]]],
 ) -> Iterator[Phase1Record]:
     """Stream Phase 1 18-column profile rows from .parquet, .tsv.gz, or .tsv files."""
     for path in _normalize_paths(paths):
-        if not path.exists():
-            raise FileNotFoundError(f"Phase 1 profile file not found: {path}")
-        if path.name.lower().endswith(".parquet"):
-            yield from _iter_parquet_file(path)
-        else:
-            yield from _iter_tsv_file(path)
+        yield from _iter_single_path(path)
 
 
 def load_phase1_profiles(
@@ -257,34 +286,33 @@ def decode_bitmap_hex(hex_str: str) -> int:
     cleaned = hex_str.strip()
     if not cleaned:
         return 0
-    return int(cleaned, 16)
+    if cleaned.startswith("-"):
+        raise ValueError(f"Sample bitmap hex must be non-negative: {hex_str!r}")
+    val = int(cleaned, 16)
+    if val < 0:
+        raise ValueError(f"Sample bitmap hex must be non-negative: {hex_str!r}")
+    return val
 
 
 def encode_bitmap_rle(mask: int, num_samples: Optional[int] = None) -> str:
     """
-    Run-length encode a sample membership bitmask (LSB = sample index 0).
+    Run-length encode a sample membership bitmask (LSB = sample index 0) in O(S) time.
 
     Example: mask=0b1011 (bits 1,1,0,1 for 4 samples) -> '1x2,0x1,1x1'.
     """
     if mask < 0:
         raise ValueError("Sample bitmap mask must be non-negative.")
+    if num_samples is not None and num_samples < 0:
+        raise ValueError("num_samples must be non-negative.")
     width = max(mask.bit_length(), num_samples or 0)
     if width == 0:
         return ""
 
-    runs: List[str] = []
-    cur_bit = mask & 1
-    run_len = 1
-    for bit_idx in range(1, width):
-        bit = (mask >> bit_idx) & 1
-        if bit == cur_bit:
-            run_len += 1
-        else:
-            runs.append(f"{cur_bit}x{run_len}")
-            cur_bit = bit
-            run_len = 1
-    runs.append(f"{cur_bit}x{run_len}")
-    return ",".join(runs)
+    bits_lsb = format(mask, f"0{width}b")[::-1]
+    return ",".join(
+        f"{bits_lsb[m.start()]}x{m.end() - m.start()}"
+        for m in _RLE_RUN_RE.finditer(bits_lsb)
+    )
 
 
 def decode_bitmap_rle(rle_str: str) -> int:
@@ -296,6 +324,8 @@ def decode_bitmap_rle(rle_str: str) -> int:
     mask = 0
     bit_offset = 0
     for token in cleaned.split(","):
+        if "x" not in token:
+            raise ValueError(f"Invalid RLE bitmap token: {token!r}")
         bit_str, count_str = token.split("x", 1)
         bit_val = int(bit_str)
         run_len = int(count_str)
@@ -330,6 +360,8 @@ class SampleBitmapRegistry:
         return mask
 
     def mask_to_sample_ids(self, mask: int) -> List[str]:
+        if mask < 0:
+            raise ValueError("Sample bitmap mask must be non-negative.")
         result: List[str] = []
         rem = mask
         while rem:
@@ -341,9 +373,37 @@ class SampleBitmapRegistry:
         return result
 
 
+def _remap_mask(mask: int, dyn_to_canon_bit: Sequence[int]) -> int:
+    """Permute bit positions from dynamic arrival order to canonical sorted order."""
+    out = 0
+    rem = mask
+    while rem:
+        low_bit = rem & -rem
+        idx = low_bit.bit_length() - 1
+        out |= dyn_to_canon_bit[idx]
+        rem ^= low_bit
+    return out
+
+
 # ---------------------------------------------------------------------------
-# Dominant Allele Calling & Step 1 / Step 2 Pattern Clustering
+# Dominant Allele Calling & Streaming Active-Mask Sweep-Line Clustering
 # ---------------------------------------------------------------------------
+
+
+def _validate_seqclust_params(
+    min_samples: int,
+    min_cov: int,
+    min_allele_frac: float,
+    max_overlap: int,
+) -> None:
+    if min_samples < 1:
+        raise ValueError("min_samples must be >= 1.")
+    if min_cov < 0:
+        raise ValueError("min_cov must be >= 0.")
+    if math.isnan(min_allele_frac) or not (0.0 < min_allele_frac <= 1.0):
+        raise ValueError("min_allele_frac must be in (0.0, 1.0].")
+    if max_overlap < 0:
+        raise ValueError("max_overlap must be >= 0.")
 
 
 def call_dominant_allele(
@@ -354,8 +414,12 @@ def call_dominant_allele(
     """
     Call the dominant nucleotide (A/T/C/G) at a single (chrom, pos, sample_id).
 
-    Requires `aligned_cov >= min_cov`, at least one A/T/C/G observation, and
-    dominant allele fraction `max_nt_cov / max(atcg_total, aligned_cov) >= min_allele_frac`.
+    Requires:
+      - `aligned_cov >= min_cov`
+      - positive `atcg_total = A_cov + T_cov + C_cov + G_cov`
+      - a strict unique leader (50/50 or multi-way ties return `None`)
+      - dominant allele fraction `best_cov / max(atcg_total, aligned_cov) >= min_allele_frac`
+        (using `atcg_total` guards against insertion-inflated base counts).
     """
     if record.aligned_cov < min_cov:
         return None
@@ -368,7 +432,13 @@ def call_dominant_allele(
         ("C", record.C_cov),
         ("G", record.G_cov),
     )
-    best_base, best_cov = max(counts, key=lambda item: item[1])
+    best_cov = max(record.A_cov, record.T_cov, record.C_cov, record.G_cov)
+    if best_cov <= 0:
+        return None
+    leaders = [base for base, cnt in counts if cnt == best_cov]
+    if len(leaders) != 1:
+        return None
+    best_base = leaders[0]
     denom = max(atcg_total, record.aligned_cov)
     if (best_cov / denom) < min_allele_frac:
         return None
@@ -383,8 +453,10 @@ def build_initial_patterns(
 ) -> Tuple[List[SharedPattern], SampleBitmapRegistry]:
     """
     Step 1: Call dominant alleles and build 1-base initial shared pattern groups
-    `(chrom, pos, pos, base, sample_mask)` retaining only `mask.bit_count() >= min_samples`.
+    `(chrom, pos, pos, base, sample_mask)` retaining only `_popcount(mask) >= min_samples`.
     """
+    if min_samples < 1:
+        raise ValueError("min_samples must be >= 1.")
     all_samples: Set[str] = {r.sample_id for r in records}
     registry = SampleBitmapRegistry(all_samples)
 
@@ -403,7 +475,7 @@ def build_initial_patterns(
 
     initial_patterns: List[SharedPattern] = []
     for (chrom, pos, base), mask in grouped_masks.items():
-        if mask.bit_count() >= min_samples:
+        if _popcount(mask) >= min_samples:
             initial_patterns.append(
                 SharedPattern(
                     chrom=chrom,
@@ -418,6 +490,10 @@ def build_initial_patterns(
     return initial_patterns, registry
 
 
+# Backwards-compatible alias
+extract_base_patterns = build_initial_patterns
+
+
 def try_merge_patterns(
     left: SharedPattern,
     right: SharedPattern,
@@ -429,7 +505,7 @@ def try_merge_patterns(
 
     Supports 0-bp gap (`left.end + 1 == right.start`) and up to `max_overlap`-bp
     overlap (`0 <= left.end - right.start + 1 <= max_overlap`) when overlapping
-    nucleotides match identically and `shared_mask.bit_count() >= min_samples`.
+    nucleotides match identically and `_popcount(shared_mask) >= min_samples`.
     """
     if left.chrom != right.chrom:
         return None
@@ -448,7 +524,7 @@ def try_merge_patterns(
         merged_seq = left.pattern_seq + right.pattern_seq
 
     shared_mask = left.sample_mask & right.sample_mask
-    if shared_mask.bit_count() < min_samples:
+    if _popcount(shared_mask) < min_samples:
         return None
 
     return SharedPattern(
@@ -470,40 +546,300 @@ def _subsumes(outer: SharedPattern, inner: SharedPattern) -> bool:
     return outer.pattern_seq[offset : offset + inner.length_bp] == inner.pattern_seq
 
 
-def _coalesce_same_mask_runs(
+class _ChromSweepLine:
+    """
+    Streaming left-to-right active-mask sweep-line combiner for one chromosome.
+
+    Maintains only patterns actively ending at `prev_pos` (at most S entries
+    for S samples) using a persistent cons-cell rope so every non-branching
+    extension runs in O(1) time without quadratic string/list copying.
+
+    Every emitted pattern is guaranteed left-maximal, right-maximal, and
+    sample-subset-maximal (closed), naturally recovering all maximal overlapping
+    shared motifs including multi-sample staggered-SNP configurations.
+    """
+
+    def __init__(self, chrom: str, min_samples: int) -> None:
+        self.chrom: str = chrom
+        self.min_samples: int = min_samples
+        # sample_mask -> [start_pos, parent_cons_node, tail_chars_list]
+        self.active: Dict[int, List[Any]] = {}
+        self.prev_pos: Optional[int] = None
+        self.emitted: List[SharedPattern] = []
+
+    @staticmethod
+    def _freeze(state: List[Any]) -> Any:
+        if state[2]:
+            state[1] = (state[1], "".join(state[2]))
+            state[2] = []
+        return state[1]
+
+    @staticmethod
+    def _materialize(state: List[Any]) -> str:
+        parts: List[str] = []
+        if state[2]:
+            parts.append("".join(state[2]))
+        node = state[1]
+        while node is not None:
+            parent, chunk = node
+            parts.append(chunk)
+            node = parent
+        parts.reverse()
+        return "".join(parts)
+
+    @staticmethod
+    def _prune_dominated(mapping: Dict[int, List[Any]]) -> Dict[int, List[Any]]:
+        """Drop any mask strictly subsumed by a superset mask with start <= s_pos."""
+        if len(mapping) <= 1:
+            return mapping
+        ordered = sorted(
+            mapping.items(),
+            key=lambda kv: (-_popcount(kv[0]), kv[1][0], kv[0]),
+        )
+        kept: Dict[int, List[Any]] = {}
+        kept_meta: List[Tuple[int, int]] = []
+        for mask, state in ordered:
+            s_pos = state[0]
+            subsumed = False
+            for sup_mask, sup_start in kept_meta:
+                if sup_start <= s_pos and (sup_mask & mask) == mask:
+                    subsumed = True
+                    break
+            if not subsumed:
+                kept[mask] = state
+                kept_meta.append((mask, s_pos))
+        return kept
+
+    def _flush_active(self) -> None:
+        if not self.active or self.prev_pos is None:
+            self.active.clear()
+            return
+        end_pos = self.prev_pos
+        active_items = list(self.active.items())
+        for mask, state in active_items:
+            s_pos = state[0]
+            subsumed = False
+            for sup_mask, sup_state in active_items:
+                if (
+                    sup_mask != mask
+                    and sup_state[0] <= s_pos
+                    and (sup_mask & mask) == mask
+                ):
+                    subsumed = True
+                    break
+            if not subsumed:
+                self.emitted.append(
+                    SharedPattern(
+                        chrom=self.chrom,
+                        start=s_pos,
+                        end=end_pos,
+                        pattern_seq=self._materialize(state),
+                        sample_mask=mask,
+                    )
+                )
+        self.active.clear()
+
+    def step(self, pos: int, site_alleles: Sequence[Tuple[str, int]]) -> None:
+        """Advance sweep-line to coordinate `pos` (strictly ascending per chrom)."""
+        if self.prev_pos is not None and pos <= self.prev_pos:
+            raise ValueError(
+                f"Sweep-line requires strictly ascending positions on {self.chrom}: "
+                f"got {pos} after {self.prev_pos}"
+            )
+
+        valid_alleles = [
+            (base, mask)
+            for base, mask in site_alleles
+            if _popcount(mask) >= self.min_samples
+        ]
+        if not valid_alleles:
+            self._flush_active()
+            self.prev_pos = None
+            return
+
+        if self.prev_pos is None or pos > self.prev_pos + 1:
+            self._flush_active()
+            next_active: Dict[int, List[Any]] = {}
+            for base, m_b in valid_alleles:
+                next_active[m_b] = [pos, None, [base]]
+            self.active = self._prune_dominated(next_active)
+            self.prev_pos = pos
+            return
+
+        # Contiguous transition: pos == prev_pos + 1
+        prev_pos = self.prev_pos
+        next_active = {}
+
+        # Verify pairwise disjointness of allele masks at `pos` (always true for
+        # dominant-allele site calls) before enabling O(1) in-place tail append.
+        seen_bits = 0
+        all_disjoint = True
+        for _, m_b in valid_alleles:
+            if seen_bits & m_b:
+                all_disjoint = False
+                break
+            seen_bits |= m_b
+
+        for prev_mask, state in self.active.items():
+            s_pos = state[0]
+            for base, m_b in valid_alleles:
+                inter = prev_mask & m_b
+                if inter == 0 or _popcount(inter) < self.min_samples:
+                    continue
+                existing = next_active.get(inter)
+                if existing is not None and existing[0] <= s_pos:
+                    continue
+                if all_disjoint and inter == prev_mask:
+                    state[2].append(base)
+                    next_active[inter] = state
+                    break
+                frozen = self._freeze(state)
+                next_active[inter] = [s_pos, frozen, [base]]
+
+        for base, m_b in valid_alleles:
+            if m_b not in next_active:
+                next_active[m_b] = [pos, None, [base]]
+
+        next_active = self._prune_dominated(next_active)
+
+        # Emit patterns from `self.active` that are right-maximal at `prev_pos`
+        active_items = list(self.active.items())
+        for prev_mask, state in active_items:
+            s_pos = state[0]
+            nxt = next_active.get(prev_mask)
+            if nxt is not None and nxt[0] == s_pos:
+                continue
+            subsumed = False
+            for sup_mask, sup_state in active_items:
+                if (
+                    sup_mask != prev_mask
+                    and sup_state[0] <= s_pos
+                    and (sup_mask & prev_mask) == prev_mask
+                ):
+                    subsumed = True
+                    break
+            if not subsumed:
+                self.emitted.append(
+                    SharedPattern(
+                        chrom=self.chrom,
+                        start=s_pos,
+                        end=prev_pos,
+                        pattern_seq=self._materialize(state),
+                        sample_mask=prev_mask,
+                    )
+                )
+
+        self.active = next_active
+        self.prev_pos = pos
+
+    def finish(self) -> List[SharedPattern]:
+        self._flush_active()
+        return self.emitted
+
+
+def _combine_multibp_intervals(
     chrom_patterns: Sequence[SharedPattern],
     min_samples: int,
     max_overlap: int,
 ) -> List[SharedPattern]:
     """
-    Step 2a: Fast linear bottom-up merge of contiguous/overlapping runs sharing
-    an identical sample bitmask, collapsing uniform spans before cross-mask rounds.
+    Bounded-overlap interval combiner for callers supplying pre-merged multi-bp
+    patterns directly to `combine_patterns()`, honoring exact `max_overlap`
+    and rejecting conflicting overlapping nucleotides.
     """
     by_mask: Dict[int, List[SharedPattern]] = defaultdict(list)
-    for pat in chrom_patterns:
-        if pat.sample_count >= min_samples:
-            by_mask[pat.sample_mask].append(pat)
+    by_start: Dict[int, Set[SharedPattern]] = defaultdict(set)
+    by_end: Dict[int, Set[SharedPattern]] = defaultdict(set)
 
-    coalesced: List[SharedPattern] = []
-    for mask_pats in by_mask.values():
-        mask_pats.sort(key=lambda p: (p.start, -p.end, p.pattern_seq))
-        merged_list: List[SharedPattern] = []
-        for pat in mask_pats:
-            if not merged_list:
-                merged_list.append(pat)
-                continue
-            prev = merged_list[-1]
-            if _subsumes(prev, pat):
-                continue
-            combined = try_merge_patterns(
-                prev, pat, min_samples=min_samples, max_overlap=max_overlap
-            )
-            if combined is not None:
-                merged_list[-1] = combined
+    def is_subsumed(candidate: SharedPattern) -> bool:
+        for existing in by_mask.get(candidate.sample_mask, ()):
+            if _subsumes(existing, candidate):
+                return True
+        return False
+
+    def insert_pattern(candidate: SharedPattern) -> bool:
+        if is_subsumed(candidate):
+            return False
+        mask_list = by_mask[candidate.sample_mask]
+        kept: List[SharedPattern] = []
+        for existing in mask_list:
+            if _subsumes(candidate, existing):
+                by_start[existing.start].discard(existing)
+                if not by_start[existing.start]:
+                    del by_start[existing.start]
+                by_end[existing.end].discard(existing)
+                if not by_end[existing.end]:
+                    del by_end[existing.end]
             else:
-                merged_list.append(pat)
-        coalesced.extend(merged_list)
-    return coalesced
+                kept.append(existing)
+        kept.append(candidate)
+        by_mask[candidate.sample_mask] = kept
+        by_start[candidate.start].add(candidate)
+        by_end[candidate.end].add(candidate)
+        return True
+
+    ordered = sorted(
+        chrom_patterns,
+        key=lambda p: (p.start, -p.end, -p.sample_count, p.pattern_seq),
+    )
+    frontier: List[SharedPattern] = []
+    for pat in ordered:
+        if insert_pattern(pat):
+            frontier.append(pat)
+
+    while frontier:
+        next_frontier: List[SharedPattern] = []
+        for pat in frontier:
+            if pat not in by_start.get(pat.start, ()):
+                continue
+            for r_start in range(pat.end + 1 - max_overlap, pat.end + 2):
+                right_candidates = by_start.get(r_start)
+                if not right_candidates:
+                    continue
+                for right in sorted(
+                    right_candidates, key=lambda p: (p.start, p.end, p.sample_mask, p.pattern_seq)
+                ):
+                    merged = try_merge_patterns(
+                        pat, right, min_samples=min_samples, max_overlap=max_overlap
+                    )
+                    if merged is not None and insert_pattern(merged):
+                        next_frontier.append(merged)
+            for l_end in range(pat.start - 1, pat.start + max_overlap):
+                left_candidates = by_end.get(l_end)
+                if not left_candidates:
+                    continue
+                for left in sorted(
+                    left_candidates, key=lambda p: (p.start, p.end, p.sample_mask, p.pattern_seq)
+                ):
+                    merged = try_merge_patterns(
+                        left, pat, min_samples=min_samples, max_overlap=max_overlap
+                    )
+                    if merged is not None and insert_pattern(merged):
+                        next_frontier.append(merged)
+        frontier = next_frontier
+
+    result: List[SharedPattern] = []
+    for mask_list in by_mask.values():
+        result.extend(mask_list)
+    return result
+
+
+def _assign_pattern_ids(patterns: Sequence[SharedPattern]) -> List[SharedPattern]:
+    ordered = sorted(
+        patterns,
+        key=lambda p: (p.chrom, p.start, p.end, -p.sample_count, p.pattern_seq, p.sample_mask),
+    )
+    return [
+        SharedPattern(
+            chrom=p.chrom,
+            start=p.start,
+            end=p.end,
+            pattern_seq=p.pattern_seq,
+            sample_mask=p.sample_mask,
+            pattern_id=f"P2_{idx:06d}",
+        )
+        for idx, p in enumerate(ordered, start=1)
+    ]
 
 
 def combine_patterns(
@@ -512,11 +848,14 @@ def combine_patterns(
     max_overlap: int = 1,
 ) -> List[SharedPattern]:
     """
-    Step 2: Bottom-up iterative interval combination until maximal patterns form.
+    Step 2: Discover all closed maximal shared patterns per chromosome.
 
-    Pairs adjacent patterns with 0-bp gap or <= `max_overlap`-bp matching overlap,
-    intersects sample bitmasks, retains merged patterns with >= `min_samples`,
-    and prunes redundant strict sub-patterns with identical sample masks.
+    For 1-bp site patterns (the standard Phase 1 -> Phase 2 workflow), executes
+    the linear-time O(L * S) left-to-right active-mask sweep-line algorithm,
+    which naturally captures all maximal overlapping shared motifs (including
+    multi-sample staggered-SNP patterns) without O(M^2) cross-mask blowup.
+    `max_overlap` is validated (>= 0) and additionally controls bounded-overlap
+    merging when pre-merged multi-bp patterns are supplied directly.
     """
     if max_overlap < 0:
         raise ValueError("max_overlap must be >= 0.")
@@ -531,114 +870,238 @@ def combine_patterns(
     maximal_all: List[SharedPattern] = []
 
     for chrom in sorted(by_chrom.keys()):
-        seeded = _coalesce_same_mask_runs(
-            by_chrom[chrom], min_samples=min_samples, max_overlap=max_overlap
-        )
+        chrom_pats = by_chrom[chrom]
+        if all(p.start == p.end and len(p.pattern_seq) == 1 for p in chrom_pats):
+            # 1-bp site patterns -> exact streaming active-mask sweep-line
+            pos_alleles: Dict[int, Dict[str, int]] = defaultdict(dict)
+            for pat in chrom_pats:
+                base_map = pos_alleles[pat.start]
+                base_map[pat.pattern_seq] = (
+                    base_map.get(pat.pattern_seq, 0) | pat.sample_mask
+                )
+            sweep = _ChromSweepLine(chrom=chrom, min_samples=min_samples)
+            for pos in sorted(pos_alleles.keys()):
+                alleles = sorted(pos_alleles[pos].items())
+                sweep.step(pos, alleles)
+            maximal_all.extend(sweep.finish())
+        else:
+            maximal_all.extend(
+                _combine_multibp_intervals(
+                    chrom_pats, min_samples=min_samples, max_overlap=max_overlap
+                )
+            )
 
-        by_mask: Dict[int, Set[SharedPattern]] = defaultdict(set)
-        by_start: Dict[int, Set[SharedPattern]] = defaultdict(set)
-        by_end: Dict[int, Set[SharedPattern]] = defaultdict(set)
-
-        def is_subsumed(candidate: SharedPattern) -> bool:
-            for existing in by_mask.get(candidate.sample_mask, ()):
-                if _subsumes(existing, candidate):
-                    return True
-            return False
-
-        def insert_pattern(candidate: SharedPattern) -> bool:
-            if is_subsumed(candidate):
-                return False
-            mask_set = by_mask[candidate.sample_mask]
-            evict = [
-                existing for existing in mask_set if _subsumes(candidate, existing)
-            ]
-            for old in evict:
-                mask_set.discard(old)
-                by_start[old.start].discard(old)
-                if not by_start[old.start]:
-                    del by_start[old.start]
-                by_end[old.end].discard(old)
-                if not by_end[old.end]:
-                    del by_end[old.end]
-
-            mask_set.add(candidate)
-            by_start[candidate.start].add(candidate)
-            by_end[candidate.end].add(candidate)
-            return True
-
-        frontier: List[SharedPattern] = []
-        for pat in seeded:
-            if insert_pattern(pat):
-                frontier.append(pat)
-
-        while frontier:
-            next_frontier: List[SharedPattern] = []
-            for pat in frontier:
-                if pat not in by_start.get(pat.start, ()):
-                    continue
-
-                # Pair pat as LEFT neighbor (overlap in 0..max_overlap)
-                min_r_start = pat.end + 1 - max_overlap
-                max_r_start = pat.end + 1
-                for r_start in range(min_r_start, max_r_start + 1):
-                    right_candidates = by_start.get(r_start)
-                    if not right_candidates:
-                        continue
-                    for right in list(right_candidates):
-                        merged = try_merge_patterns(
-                            pat, right, min_samples=min_samples, max_overlap=max_overlap
-                        )
-                        if merged is not None and insert_pattern(merged):
-                            next_frontier.append(merged)
-
-                # Pair pat as RIGHT neighbor (overlap in 0..max_overlap)
-                min_l_end = pat.start - 1
-                max_l_end = pat.start - 1 + max_overlap
-                for l_end in range(min_l_end, max_l_end + 1):
-                    left_candidates = by_end.get(l_end)
-                    if not left_candidates:
-                        continue
-                    for left in list(left_candidates):
-                        merged = try_merge_patterns(
-                            left, pat, min_samples=min_samples, max_overlap=max_overlap
-                        )
-                        if merged is not None and insert_pattern(merged):
-                            next_frontier.append(merged)
-
-            frontier = next_frontier
-
-        for mask_set in by_mask.values():
-            maximal_all.extend(mask_set)
-
-    maximal_all.sort(
-        key=lambda p: (p.chrom, p.start, p.end, -p.sample_count, p.pattern_seq)
-    )
-    assigned: List[SharedPattern] = [
-        SharedPattern(
-            chrom=p.chrom,
-            start=p.start,
-            end=p.end,
-            pattern_seq=p.pattern_seq,
-            sample_mask=p.sample_mask,
-            pattern_id=f"P2_{idx:06d}",
-        )
-        for idx, p in enumerate(maximal_all, start=1)
-    ]
-    return assigned
+    return _assign_pattern_ids(maximal_all)
 
 
 # ---------------------------------------------------------------------------
-# Step 3: Balanced Augmented Interval-Tree Index (`SeqClustIndex`)
+# Streaming Multi-File Phase 1 -> Sweep-Line Driver (Low-Memory Path)
+# ---------------------------------------------------------------------------
+
+
+class _UnsortedInputError(Exception):
+    """Raised internally when a Phase 1 stream is not monotonic in (chrom, pos)."""
+
+
+def _stream_sorted_inputs(
+    paths: Sequence[Path],
+    min_samples: int,
+    min_cov: int,
+    min_allele_frac: float,
+) -> Tuple[List[SharedPattern], SampleBitmapRegistry, int, int]:
+    """
+    Single-pass k-way merge streaming sorted Phase 1 files directly into the
+    per-chromosome active-mask sweep-line. Uses O(S + F) working memory even
+    for multi-million-row whole-genome inputs.
+    """
+    iterators: List[Iterator[Phase1Record]] = [_iter_single_path(p) for p in paths]
+    heap: List[Tuple[str, int, int, int, Phase1Record]] = []
+    seq_no = 0
+    for file_idx, it in enumerate(iterators):
+        first = next(it, None)
+        if first is not None:
+            heapq.heappush(heap, (first.chrom, first.pos, file_idx, seq_no, first))
+            seq_no += 1
+
+    dyn_sample_to_idx: Dict[str, int] = {}
+    dyn_index_to_sample: List[str] = []
+
+    total_input_rows = 0
+    retained_single_base_groups = 0
+    emitted_raw: List[SharedPattern] = []
+
+    cur_chrom: Optional[str] = None
+    cur_pos: Optional[int] = None
+    sweep: Optional[_ChromSweepLine] = None
+    site_sample_base: Dict[int, Optional[str]] = {}
+    last_key: Optional[Tuple[str, int]] = None
+
+    def flush_site() -> None:
+        nonlocal retained_single_base_groups
+        if not site_sample_base or cur_pos is None or sweep is None:
+            site_sample_base.clear()
+            return
+        masks: Dict[str, int] = {}
+        for s_idx, base in site_sample_base.items():
+            if base is None:
+                continue
+            masks[base] = masks.get(base, 0) | (1 << s_idx)
+        site_sample_base.clear()
+        alleles = [
+            (base, mask)
+            for base, mask in sorted(masks.items())
+            if _popcount(mask) >= min_samples
+        ]
+        retained_single_base_groups += len(alleles)
+        sweep.step(cur_pos, alleles)
+
+    while heap:
+        chrom, pos, file_idx, _, rec = heapq.heappop(heap)
+        nxt = next(iterators[file_idx], None)
+        if nxt is not None:
+            heapq.heappush(heap, (nxt.chrom, nxt.pos, file_idx, seq_no, nxt))
+            seq_no += 1
+
+        key = (chrom, pos)
+        if last_key is not None and key < last_key:
+            raise _UnsortedInputError(
+                f"Unsorted coordinate encountered: {key} after {last_key}"
+            )
+        last_key = key
+
+        total_input_rows += 1
+        s_idx = dyn_sample_to_idx.get(rec.sample_id)
+        if s_idx is None:
+            s_idx = len(dyn_index_to_sample)
+            dyn_sample_to_idx[rec.sample_id] = s_idx
+            dyn_index_to_sample.append(rec.sample_id)
+
+        base = call_dominant_allele(rec, min_cov=min_cov, min_allele_frac=min_allele_frac)
+
+        if cur_chrom is None:
+            cur_chrom = chrom
+            cur_pos = pos
+            sweep = _ChromSweepLine(chrom=chrom, min_samples=min_samples)
+        elif chrom != cur_chrom:
+            flush_site()
+            assert sweep is not None
+            emitted_raw.extend(sweep.finish())
+            cur_chrom = chrom
+            cur_pos = pos
+            sweep = _ChromSweepLine(chrom=chrom, min_samples=min_samples)
+        elif pos != cur_pos:
+            flush_site()
+            cur_pos = pos
+
+        site_sample_base[s_idx] = base
+
+    if sweep is not None:
+        flush_site()
+        emitted_raw.extend(sweep.finish())
+
+    registry = SampleBitmapRegistry(dyn_index_to_sample)
+    if dyn_index_to_sample != registry.index_to_sample and emitted_raw:
+        dyn_to_canon_bit = [
+            1 << registry.sample_to_index[sid] for sid in dyn_index_to_sample
+        ]
+        emitted_raw = [
+            SharedPattern(
+                chrom=p.chrom,
+                start=p.start,
+                end=p.end,
+                pattern_seq=p.pattern_seq,
+                sample_mask=_remap_mask(p.sample_mask, dyn_to_canon_bit),
+            )
+            for p in emitted_raw
+        ]
+
+    return (
+        _assign_pattern_ids(emitted_raw),
+        registry,
+        total_input_rows,
+        retained_single_base_groups,
+    )
+
+
+def _stream_unsorted_fallback(
+    paths: Sequence[Path],
+    min_samples: int,
+    min_cov: int,
+    min_allele_frac: float,
+) -> Tuple[List[SharedPattern], SampleBitmapRegistry, int, int]:
+    """
+    Memory-compact fallback for unsorted Phase 1 files: calls dominant alleles
+    on the fly (discarding all 18-column records immediately) and sweeps one
+    chromosome at a time, freeing each chromosome's site map immediately after.
+    """
+    dyn_sample_to_idx: Dict[str, int] = {}
+    dyn_index_to_sample: List[str] = []
+    # chrom -> pos -> {dyn_sample_idx: base_or_None}
+    chrom_sites: Dict[str, Dict[int, Dict[int, Optional[str]]]] = defaultdict(
+        lambda: defaultdict(dict)
+    )
+    total_input_rows = 0
+
+    for rec in iter_phase1_profiles(paths):
+        total_input_rows += 1
+        s_idx = dyn_sample_to_idx.get(rec.sample_id)
+        if s_idx is None:
+            s_idx = len(dyn_index_to_sample)
+            dyn_sample_to_idx[rec.sample_id] = s_idx
+            dyn_index_to_sample.append(rec.sample_id)
+        base = call_dominant_allele(rec, min_cov=min_cov, min_allele_frac=min_allele_frac)
+        chrom_sites[rec.chrom][rec.pos][s_idx] = base
+
+    registry = SampleBitmapRegistry(dyn_index_to_sample)
+    dyn_to_canon_bit = [
+        1 << registry.sample_to_index[sid] for sid in dyn_index_to_sample
+    ]
+
+    emitted_raw: List[SharedPattern] = []
+    retained_single_base_groups = 0
+
+    for chrom in sorted(list(chrom_sites.keys())):
+        sites = chrom_sites.pop(chrom)
+        sweep = _ChromSweepLine(chrom=chrom, min_samples=min_samples)
+        for pos in sorted(sites.keys()):
+            sample_bases = sites.pop(pos)
+            masks: Dict[str, int] = {}
+            for s_idx, base in sample_bases.items():
+                if base is None:
+                    continue
+                masks[base] = masks.get(base, 0) | dyn_to_canon_bit[s_idx]
+            alleles = [
+                (base, mask)
+                for base, mask in sorted(masks.items())
+                if _popcount(mask) >= min_samples
+            ]
+            retained_single_base_groups += len(alleles)
+            sweep.step(pos, alleles)
+        emitted_raw.extend(sweep.finish())
+
+    return (
+        _assign_pattern_ids(emitted_raw),
+        registry,
+        total_input_rows,
+        retained_single_base_groups,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Step 3: Compact Balanced Augmented Interval-Tree Index (`SeqClustIndex`)
 # ---------------------------------------------------------------------------
 
 
 class SeqClustIndex:
     """
-    Per-chromosome Balanced Augmented Interval Tree for O(log N + k) range queries.
+    Per-chromosome Balanced Augmented Interval Tree for O(k log N) worst-case
+    genomic range queries (where N is indexed patterns on the chromosome and k
+    is the number of overlapping matches).
 
     Each node is stored in a flat array per chromosome with augmented `max_end`
-    and `max_sample_count` subtree bounds, avoiding recursion-depth limits during
-    both JSON serialization and range query traversal.
+    and `max_sample_count` subtree bounds and compact `sample_bitmap_hex` /
+    `sample_bitmap_rle` encodings. Full `sample_ids` lists are omitted from
+    nodes and reconstructed on demand from the root `sample_id_map`.
     """
 
     def __init__(
@@ -650,6 +1113,18 @@ class SeqClustIndex:
         self.sample_id_map: List[str] = list(sample_id_map)
         self.chrom_trees: Dict[str, Dict[str, Any]] = chrom_trees
         self.total_patterns: int = total_patterns
+
+    def _mask_hex_to_sample_ids(self, bitmap_hex: str) -> List[str]:
+        mask = decode_bitmap_hex(bitmap_hex)
+        result: List[str] = []
+        rem = mask
+        while rem:
+            low_bit = rem & -rem
+            idx = low_bit.bit_length() - 1
+            if idx < len(self.sample_id_map):
+                result.append(self.sample_id_map[idx])
+            rem ^= low_bit
+        return result
 
     @classmethod
     def build(
@@ -700,7 +1175,6 @@ class SeqClustIndex:
                     "sample_bitmap_rle": encode_bitmap_rle(
                         pat.sample_mask, registry.num_samples
                     ),
-                    "sample_ids": registry.mask_to_sample_ids(pat.sample_mask),
                     "max_end": max_end,
                     "max_sample_count": max_samples,
                     "left": left_idx,
@@ -732,7 +1206,8 @@ class SeqClustIndex:
     ) -> List[Dict[str, Any]]:
         """
         Return all indexed shared patterns on `chrom` overlapping `[start, end]`,
-        optionally filtered by `sample_count >= min_samples`, in O(log N + k).
+        optionally filtered by `sample_count >= min_samples`, in O(k log N) worst-case.
+        Reconstructs `sample_ids` dynamically from `sample_bitmap_hex` and `sample_id_map`.
         """
         if start > end:
             return []
@@ -761,6 +1236,11 @@ class SeqClustIndex:
             # Check overlap on current node
             if node["start"] <= end and node["end"] >= start:
                 if min_samples is None or node["sample_count"] >= min_samples:
+                    sample_ids = (
+                        list(node["sample_ids"])
+                        if "sample_ids" in node
+                        else self._mask_hex_to_sample_ids(node["sample_bitmap_hex"])
+                    )
                     hits.append(
                         {
                             "pattern_id": node["pattern_id"],
@@ -772,7 +1252,7 @@ class SeqClustIndex:
                             "sample_count": node["sample_count"],
                             "sample_bitmap_hex": node["sample_bitmap_hex"],
                             "sample_bitmap_rle": node["sample_bitmap_rle"],
-                            "sample_ids": list(node["sample_ids"]),
+                            "sample_ids": sample_ids,
                         }
                     )
 
@@ -787,7 +1267,8 @@ class SeqClustIndex:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "index_type": "augmented_interval_tree",
-            "version": "1.0",
+            "version": "1.1",
+            "query_complexity": "O(k log N) worst-case",
             "sample_id_map": self.sample_id_map,
             "total_patterns": self.total_patterns,
             "chromosomes": self.chrom_trees,
@@ -885,23 +1366,41 @@ def run_seqclust(
     min_allele_frac: float = 0.5,
     max_overlap: int = 1,
 ) -> Dict[str, Any]:
-    """Execute full Phase 2 SeqClust pipeline and emit TSV, optional Parquet, index, and summary."""
-    t0 = time.perf_counter()
-    out_path = Path(out_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
-
-    records = load_phase1_profiles(input_paths)
-    initial_patterns, registry = build_initial_patterns(
-        records,
+    """
+    Execute full Phase 2 SeqClust pipeline using the streaming per-chromosome
+    active-mask sweep-line algorithm and emit TSV, optional Parquet, compact
+    interval index, and summary JSON.
+    """
+    _validate_seqclust_params(
         min_samples=min_samples,
         min_cov=min_cov,
         min_allele_frac=min_allele_frac,
-    )
-    patterns = combine_patterns(
-        initial_patterns,
-        min_samples=min_samples,
         max_overlap=max_overlap,
     )
+    t0 = time.perf_counter()
+    paths = _normalize_paths(input_paths)
+    for p in paths:
+        if not p.exists():
+            raise FileNotFoundError(f"Phase 1 profile file not found: {p}")
+
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    try:
+        patterns, registry, total_input_rows, retained_single_base = _stream_sorted_inputs(
+            paths,
+            min_samples=min_samples,
+            min_cov=min_cov,
+            min_allele_frac=min_allele_frac,
+        )
+    except _UnsortedInputError:
+        patterns, registry, total_input_rows, retained_single_base = _stream_unsorted_fallback(
+            paths,
+            min_samples=min_samples,
+            min_cov=min_cov,
+            min_allele_frac=min_allele_frac,
+        )
+
     index = SeqClustIndex.build(patterns, registry)
 
     tsv_path = out_path / "seqclust_patterns.tsv"
@@ -932,29 +1431,35 @@ def run_seqclust(
     top_sorted = sorted(
         patterns, key=lambda p: (-p.length_bp, -p.sample_count, p.chrom, p.start)
     )[:10]
-    top_patterns = [
-        {
+    top_patterns: List[Dict[str, Any]] = []
+    for p in top_sorted:
+        truncated = len(p.pattern_seq) > SUMMARY_SEQ_PREVIEW_LEN
+        seq_preview = (
+            p.pattern_seq[:SUMMARY_SEQ_PREVIEW_LEN] if truncated else p.pattern_seq
+        )
+        entry: Dict[str, Any] = {
             "pattern_id": p.pattern_id,
             "chrom": p.chrom,
             "start": p.start,
             "end": p.end,
             "length_bp": p.length_bp,
-            "pattern_seq": p.pattern_seq,
+            "pattern_seq": seq_preview,
+            "pattern_seq_truncated": truncated,
             "sample_count": p.sample_count,
             "sample_bitmap_hex": encode_bitmap_hex(p.sample_mask),
             "sample_bitmap_rle": encode_bitmap_rle(p.sample_mask, registry.num_samples),
             "sample_ids": registry.mask_to_sample_ids(p.sample_mask),
         }
-        for p in top_sorted
-    ]
+        top_patterns.append(entry)
 
     summary: Dict[str, Any] = {
         "pipeline_phase": "Phase 2 — SeqClust",
         "project": "GenoBalance — Final Year Group Research Project",
+        "algorithm": "streaming_active_mask_sweep_line",
         "total_samples": registry.num_samples,
         "sample_ids": registry.index_to_sample,
-        "total_input_rows": len(records),
-        "retained_single_base_groups": len(initial_patterns),
+        "total_input_rows": total_input_rows,
+        "retained_single_base_groups": retained_single_base,
         "shared_patterns_count": len(patterns),
         "max_pattern_length": max_len,
         "mean_pattern_length": mean_len,
@@ -988,6 +1493,10 @@ def run_seqclust(
     }
 
 
+# Backwards-compatible alias
+run_seqclust_pipeline = run_seqclust
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Phase 2 (SeqClust): Cross-sample shared nucleotide pattern clustering."
@@ -1007,25 +1516,28 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--min-samples",
         type=int,
         default=2,
-        help="Minimum number of samples sharing a nucleotide pattern (default: 2).",
+        help="Minimum number of samples sharing a nucleotide pattern (>= 1, default: 2).",
     )
     parser.add_argument(
         "--min-cov",
         type=int,
         default=1,
-        help="Minimum aligned_cov required to call a dominant allele (default: 1).",
+        help="Minimum aligned_cov required to call a dominant allele (>= 0, default: 1).",
     )
     parser.add_argument(
         "--min-allele-frac",
         type=float,
         default=0.5,
-        help="Minimum dominant allele fraction required to call A/T/C/G (default: 0.5).",
+        help="Minimum dominant allele fraction in (0, 1] required to call A/T/C/G (default: 0.5).",
     )
     parser.add_argument(
         "--max-overlap",
         type=int,
         default=1,
-        help="Maximum matching bp overlap allowed during bottom-up combination (default: 1).",
+        help=(
+            "Overlap tolerance (>= 0, default: 1); note the streaming active-mask sweep-line "
+            "naturally captures all closed maximal overlapping motifs."
+        ),
     )
     return parser
 
@@ -1033,6 +1545,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
+    try:
+        _validate_seqclust_params(
+            min_samples=args.min_samples,
+            min_cov=args.min_cov,
+            min_allele_frac=args.min_allele_frac,
+            max_overlap=args.max_overlap,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
+
     result = run_seqclust(
         input_paths=args.input,
         out_dir=args.out_dir,
