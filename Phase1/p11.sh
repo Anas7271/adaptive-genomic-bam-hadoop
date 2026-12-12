@@ -15,16 +15,20 @@ THREADS="${THREADS:-$(nproc 2>/dev/null || echo 2)}"
 
 echo "=== Phase 1.1 : Adaptive BAM Sampling (Threads=$THREADS) ==="
 date
-mkdir -p "$LOC" "$(dirname "$BAM")"
-df -h / | tail -1
+mkdir -p "$LOC" "$(dirname "$BAM")" "$(dirname "$BAI")"
+df -Ph / | tail -1
+
+if ! command -v samtools >/dev/null 2>&1; then
+  sudo apt-get update -qq && sudo apt-get install -y -qq samtools
+fi
 
 if [ ! -f "$BAM" ]; then
   echo "Pulling BAM from HDFS..."
   hdfs dfs -get "$HDFS_IN/$(basename "$BAM")" "$BAM"
 fi
-if [ ! -f "$BAI" ]; then
+if [ ! -f "$BAI" ] || [ "$BAM" -nt "$BAI" ]; then
   echo "Pulling BAI from HDFS..."
-  hdfs dfs -get "$HDFS_IN/$(basename "$BAI")" "$BAI"
+  hdfs dfs -get -f "$HDFS_IN/$(basename "$BAI")" "$BAI"
 fi
 
 echo "[1/4] Index probe (samtools idxstats)..."

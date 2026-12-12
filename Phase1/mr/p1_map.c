@@ -1,5 +1,5 @@
 /*
- * p1_map.c — Samaddar et al. (2019) Algorithm 1 Mapper + In-Memory Combiner
+ * p1_map.c — GenoBalance Phase 1 BaseProfiler Mapper + In-Memory Combiner
  *
  * Input (via NLineInputFormat):
  *   [byte_offset\t]split_id\tmap_bucket\tsample_id\tbam_path\treg1;reg2;...
@@ -15,7 +15,9 @@
 #define _CRT_SECURE_NO_WARNINGS
 #endif
 
+#include <errno.h>
 #include <limits.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,7 +25,6 @@
 #include <string.h>
 
 #ifndef _WIN32
-#include <errno.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -31,9 +32,10 @@
 
 #define HT_SIZE (1u << 19) /* 524,288 slots (~6 MB RAM) */
 #define HT_MASK (HT_SIZE - 1u)
-#define FLUSH_LIMIT 350000u
+#define FLUSH_LIMIT 300000u
 #define CHROM_MAX 128
 #define MAX_MD_LEN 100000000u
+#define PHRED_MAX 93
 
 typedef struct {
     char chrom[CHROM_MAX];
@@ -45,7 +47,7 @@ typedef struct {
     uint32_t pos;
     uint8_t nt;   /* 0=A, 1=T, 2=C, 3=G, 4=N, 5=- */
     uint8_t cig;  /* 0=M(match), 1=X(mismatch), 2=D(del), 3=I(ins) */
-    uint8_t qbin; /* Samaddar Alg 1 discrete bin: 0, 1, 2, 3 */
+    uint8_t qbin; /* Exact joint-error Phred bin: 0, 1, 2, 3 */
     uint8_t used;
     uint32_t cnt;
 } Slot;
@@ -55,10 +57,12 @@ static const char CIG_CH[4] = {'M', 'X', 'D', 'I'};
 
 static RedInterval *rmap = NULL;
 static size_t rmap_n = 0, last_rmap = 0;
+static int rmap_disjoint = 1;
 static Slot ht[HT_SIZE];
 static uint32_t ht_used = 0;
 static uint8_t *md_mm = NULL;
 static size_t md_mm_cap = 0;
+static uint8_t qbin_lut[PHRED_MAX + 1][PHRED_MAX + 1];
 
 static inline int is_ascii_digit(char c) {
     return (c >= '0' && c <= '9');
@@ -110,6 +114,18 @@ static ptrdiff_t read_line(char **lineptr, size_t *n, FILE *stream) {
     }
 }
 
+static int cmp_red_interval(const void *a, const void *b) {
+    const RedInterval *ra = (const RedInterval *)a;
+    const RedInterval *rb = (const RedInterval *)b;
+    int c = strcmp(ra->chrom, rb->chrom);
+    if (c != 0) return c;
+    if (ra->start < rb->start) return -1;
+    if (ra->start > rb->start) return 1;
+    if (ra->end < rb->end) return -1;
+    if (ra->end > rb->end) return 1;
+    return 0;
+}
+
 static void load_rmap_internal(const char *path, int required) {
     FILE *f = fopen(path, "r");
     if (!f) {
@@ -156,16 +172,51 @@ static void load_rmap_internal(const char *path, int required) {
         }
     }
     fclose(f);
+
+    if (rmap_n > 1u) {
+        qsort(rmap, rmap_n, sizeof(RedInterval), cmp_red_interval);
+    }
+    rmap_disjoint = 1;
+    for (size_t i = 1u; i < rmap_n; i++) {
+        if (strcmp(rmap[i - 1u].chrom, rmap[i].chrom) == 0 && rmap[i - 1u].end >= rmap[i].start) {
+            rmap_disjoint = 0;
+            break;
+        }
+    }
+    last_rmap = 0;
 }
 
 static inline int find_reducer(const char *chrom, uint32_t pos) {
     if (rmap_n == 0) return 0;
     RedInterval *ri = &rmap[last_rmap];
     if (pos >= ri->start && pos <= ri->end && strcmp(ri->chrom, chrom) == 0) return ri->red_id;
-    for (size_t i = 0; i < rmap_n; i++) {
-        if (pos >= rmap[i].start && pos <= rmap[i].end && strcmp(rmap[i].chrom, chrom) == 0) {
-            last_rmap = i;
-            return rmap[i].red_id;
+
+    /* O(log R) binary search over sorted (chrom, start) intervals */
+    size_t lo = 0, hi = rmap_n;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2u;
+        int cmp = strcmp(rmap[mid].chrom, chrom);
+        if (cmp < 0 || (cmp == 0 && rmap[mid].start <= pos)) {
+            lo = mid + 1u;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo > 0u) {
+        size_t idx = lo - 1u;
+        if (strcmp(rmap[idx].chrom, chrom) == 0 && pos >= rmap[idx].start && pos <= rmap[idx].end) {
+            last_rmap = idx;
+            return rmap[idx].red_id;
+        }
+        if (!rmap_disjoint) {
+            while (idx > 0u) {
+                idx--;
+                if (strcmp(rmap[idx].chrom, chrom) != 0) break;
+                if (pos >= rmap[idx].start && pos <= rmap[idx].end) {
+                    last_rmap = idx;
+                    return rmap[idx].red_id;
+                }
+            }
         }
     }
     return 0;
@@ -216,13 +267,33 @@ static inline uint8_t nt_code(char c) {
     }
 }
 
-/* Samaddar Joint Probability JP = 10^(-seqQual/10) * 10^(-mapQual/10) -> Phred bins {0..3} */
+/* Exact Joint-Error Phred lookup table over (seq_q, map_q) in [0..93] x [0..93]:
+ *   p_joint = 1 - (1 - 10^(-qs/10)) * (1 - 10^(-qm/10)), q_joint = -10 * log10(p_joint)
+ *   bins: q_joint <= 10 -> 0, <= 20 -> 1, <= 30 -> 2, > 30 -> 3.
+ */
+static void init_qbin_lut(void) {
+    for (int qs = 0; qs <= PHRED_MAX; qs++) {
+        for (int qm = 0; qm <= PHRED_MAX; qm++) {
+            if (qs == 0 || qm == 0) {
+                qbin_lut[qs][qm] = 0u;
+                continue;
+            }
+            double ps = pow(10.0, -(double)qs / 10.0);
+            double pm = pow(10.0, -(double)qm / 10.0);
+            double p_joint = 1.0 - (1.0 - ps) * (1.0 - pm);
+            double q_joint = -10.0 * log10(p_joint);
+            if (q_joint <= 10.0) qbin_lut[qs][qm] = 0u;
+            else if (q_joint <= 20.0) qbin_lut[qs][qm] = 1u;
+            else if (q_joint <= 30.0) qbin_lut[qs][qm] = 2u;
+            else qbin_lut[qs][qm] = 3u;
+        }
+    }
+}
+
 static inline uint8_t discretize_jp(int seq_q, int map_q) {
-    int q = seq_q + map_q;
-    if (q <= 10) return 0;
-    if (q <= 20) return 1;
-    if (q <= 30) return 2;
-    return 3;
+    int qs = (seq_q < 0) ? 0 : (seq_q > PHRED_MAX ? PHRED_MAX : seq_q);
+    int qm = (map_q < 0) ? 0 : (map_q > PHRED_MAX ? PHRED_MAX : map_q);
+    return qbin_lut[qs][qm];
 }
 
 static void ensure_md_cap(size_t needed) {
@@ -302,10 +373,23 @@ static void process_sam_line(char *sline, const char *chrom, uint32_t rstart,
     }
     if (ncol < 11) return;
 
-    unsigned long long pos_raw = strtoull(cols[3], NULL, 10);
-    if (pos_raw > (unsigned long long)UINT32_MAX) return;
+    if (!is_ascii_digit(cols[3][0])) return;
+    errno = 0;
+    char *pos_end = NULL;
+    unsigned long long pos_raw = strtoull(cols[3], &pos_end, 10);
+    if (errno == ERANGE || !pos_end || pos_end == cols[3] || *pos_end != '\0' ||
+        pos_raw == 0ULL || pos_raw > (unsigned long long)UINT32_MAX) {
+        return;
+    }
     uint32_t ref_pos = (uint32_t)pos_raw;
-    int mapq = atoi(cols[4]);
+    uint32_t read_start = ref_pos;
+
+    if (!(is_ascii_digit(cols[4][0]) || (cols[4][0] == '-' && is_ascii_digit(cols[4][1])))) return;
+    errno = 0;
+    char *mq_end = NULL;
+    long mapq_raw = strtol(cols[4], &mq_end, 10);
+    if (errno == ERANGE || !mq_end || mq_end == cols[4] || *mq_end != '\0') return;
+    int mapq = (mapq_raw < 0L) ? 0 : (mapq_raw > (long)PHRED_MAX ? PHRED_MAX : (int)mapq_raw);
     const char *cigar = cols[5], *seq = cols[9], *qual = cols[10];
     if (cigar[0] == '\0' || (cigar[0] == '*' && cigar[1] == '\0')) return;
     if (seq[0] == '\0' || (seq[0] == '*' && seq[1] == '\0')) return;
@@ -370,11 +454,13 @@ static void process_sam_line(char *sline, const char *chrom, uint32_t rstart,
                 q_pos++;
             }
         } else if (op == 'I') {
+            /* Left-anchor insertion to preceding aligned base so trailing I never drops across split boundaries */
+            uint32_t anchor = (ref_pos > read_start) ? (ref_pos - 1u) : ref_pos;
             for (uint32_t k = 0; k < oplen; k++) {
-                if (ref_pos >= rstart && ref_pos <= rend && q_pos < seq_len) {
+                if (anchor >= rstart && anchor <= rend && q_pos < seq_len) {
                     int sq = (has_qual && q_pos < qual_len) ? ((int)(unsigned char)qual[q_pos] - 33) : 20;
                     if (sq < 0) sq = 0;
-                    ht_add(ref_pos, nt_code(seq[q_pos]), 3u, discretize_jp(sq, mapq), chrom, sample);
+                    ht_add(anchor, nt_code(seq[q_pos]), 3u, discretize_jp(sq, mapq), chrom, sample);
                 }
                 q_pos++;
             }
@@ -400,17 +486,22 @@ static int parse_region(const char *reg_tok, char *chrom, size_t chrom_sz,
     const char *colon = strrchr(reg_tok, ':');
     if (!colon || colon == reg_tok) return 0;
     size_t clen = (size_t)(colon - reg_tok);
-    if (clen >= chrom_sz) clen = chrom_sz - 1u;
+    if (clen == 0u || clen >= chrom_sz) return 0;
     memcpy(chrom, reg_tok, clen);
     chrom[clen] = '\0';
 
+    if (!is_ascii_digit(colon[1])) return 0;
+    errno = 0;
     char *end1 = NULL;
     unsigned long long s_val = strtoull(colon + 1, &end1, 10);
-    if (!end1 || end1 == colon + 1 || *end1 != '-') return 0;
+    if (errno == ERANGE || !end1 || end1 == colon + 1 || *end1 != '-') return 0;
+    if (!is_ascii_digit(end1[1])) return 0;
+    errno = 0;
     char *end2 = NULL;
     unsigned long long e_val = strtoull(end1 + 1, &end2, 10);
-    if (!end2 || end2 == end1 + 1 || *end2 != '\0') return 0;
+    if (errno == ERANGE || !end2 || end2 == end1 + 1 || *end2 != '\0') return 0;
     if (s_val > (unsigned long long)UINT32_MAX || e_val > (unsigned long long)UINT32_MAX) return 0;
+    if (s_val > e_val) return 0;
     *rs = (uint32_t)s_val;
     *re = (uint32_t)e_val;
     return 1;
@@ -508,7 +599,18 @@ static int run_samtools_region(const char *bam, const char *chrom, uint32_t rs,
 #endif
 
 int main(int argc, char **argv) {
+    if (argc >= 2 && (strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "-v") == 0)) {
+        printf("p1_map (GenoBalance Phase 1 Mapper+Combiner) 2.0\n");
+        return 0;
+    }
+    if (argc >= 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
+        printf("p1_map (GenoBalance Phase 1 Mapper+Combiner) 2.0\n");
+        printf("Usage: %s <rmap.tsv> | --test-sam <chrom> <rs> <re> <sample> [rmap.tsv]\n", argv[0]);
+        return 0;
+    }
+
     memset(ht, 0, sizeof(ht));
+    init_qbin_lut();
 
     if (argc >= 2 && strcmp(argv[1], "--test-sam") == 0) {
         if (argc < 6) {
@@ -516,10 +618,26 @@ int main(int argc, char **argv) {
             return 1;
         }
         const char *chrom = argv[2];
-        unsigned long long rs_raw = strtoull(argv[3], NULL, 10);
-        unsigned long long re_raw = strtoull(argv[4], NULL, 10);
-        if (rs_raw > (unsigned long long)UINT32_MAX || re_raw > (unsigned long long)UINT32_MAX) {
-            fprintf(stderr, "Region coordinates out of uint32 range\n");
+        if (!is_ascii_digit(argv[3][0]) || !is_ascii_digit(argv[4][0])) {
+            fprintf(stderr, "Invalid region coordinates: %s %s\n", argv[3], argv[4]);
+            return 1;
+        }
+        errno = 0;
+        char *rs_end = NULL;
+        unsigned long long rs_raw = strtoull(argv[3], &rs_end, 10);
+        if (errno == ERANGE || !rs_end || *rs_end != '\0' || rs_raw > (unsigned long long)UINT32_MAX) {
+            fprintf(stderr, "Invalid region start coordinate: %s\n", argv[3]);
+            return 1;
+        }
+        errno = 0;
+        char *re_end = NULL;
+        unsigned long long re_raw = strtoull(argv[4], &re_end, 10);
+        if (errno == ERANGE || !re_end || *re_end != '\0' || re_raw > (unsigned long long)UINT32_MAX) {
+            fprintf(stderr, "Invalid region end coordinate: %s\n", argv[4]);
+            return 1;
+        }
+        if (rs_raw > re_raw) {
+            fprintf(stderr, "Inverted region coordinates: %llu-%llu\n", rs_raw, re_raw);
             return 1;
         }
         uint32_t rs = (uint32_t)rs_raw;
@@ -584,10 +702,13 @@ int main(int argc, char **argv) {
         while (reg_tok) {
             char chrom[CHROM_MAX];
             uint32_t rs = 0, re = 0;
-            if (parse_region(reg_tok, chrom, sizeof(chrom), &rs, &re)) {
-                rc = run_samtools_region(bam, chrom, rs, re, sample, &sline, &scap);
-                if (rc != 0) goto cleanup;
+            if (!parse_region(reg_tok, chrom, sizeof(chrom), &rs, &re)) {
+                fprintf(stderr, "Malformed region token: %s\n", reg_tok);
+                rc = 1;
+                goto cleanup;
             }
+            rc = run_samtools_region(bam, chrom, rs, re, sample, &sline, &scap);
+            if (rc != 0) goto cleanup;
             reg_tok = strtok(NULL, ";");
         }
     }

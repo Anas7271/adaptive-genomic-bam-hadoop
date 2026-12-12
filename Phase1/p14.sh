@@ -19,6 +19,13 @@ echo "[1/4] Pulling partition & balance files from HDFS..."
 hdfs dfs -get -f "$HDFS_P1/partition.tsv" "$LOC/partition.tsv"
 hdfs dfs -get -f "$HDFS_P1/balance.json"  "$LOC/balance.json"
 
+trim_ws() {
+  local s="${1//$'\r'/}"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "$s"
+}
+
 echo "[2/4] Discovering worker nodes & collecting hardware info via SSH..."
 NODE_LIST=()
 if [ -n "${NODES:-}" ]; then
@@ -26,7 +33,7 @@ if [ -n "${NODES:-}" ]; then
 elif [ -f "$WORKERS_FILE" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%%#*}"
-    line="$(printf '%s' "$line" | tr -d '\r' | xargs)"
+    line="$(trim_ws "$line")"
     if [ -n "$line" ]; then
       NODE_LIST+=("$line")
     fi
@@ -42,11 +49,21 @@ SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=5)
 NODE_INFO="$LOC/nodes.tsv"
 printf 'node\tcores\tram_mb\tdisk_gb\tspeed_score\n' > "$NODE_INFO"
 
+PROBE_CMD='c=$(nproc 2>/dev/null || true); r=$(LC_ALL=C free -m 2>/dev/null | awk '\''/Mem:/{print $2}'\''); d=$(LC_ALL=C df -PBG / 2>/dev/null | awk '\''NR==2{print int($2)}'\''); printf "%s\t%s\t%s\n" "$c" "$r" "$d"'
+
 for host in "${NODE_LIST[@]}"; do
   used_fallback=0
-  raw_cores=$(ssh "${SSH_OPTS[@]}" "$host" "nproc" 2>/dev/null | tr -d '\r' | xargs || true)
-  raw_ram=$(ssh "${SSH_OPTS[@]}" "$host" "free -m | awk '/Mem:/{print \$2}'" 2>/dev/null | tr -d '\r' | xargs || true)
-  raw_disk=$(ssh "${SSH_OPTS[@]}" "$host" "df -BG / | tail -1 | awk '{print int(\$2)}'" 2>/dev/null | tr -d '\r' | xargs || true)
+  probe_out=$(ssh "${SSH_OPTS[@]}" "$host" "$PROBE_CMD" 2>/dev/null || true)
+  probe_out="$(trim_ws "$probe_out")"
+  raw_cores=""
+  raw_ram=""
+  raw_disk=""
+  if [ -n "$probe_out" ]; then
+    IFS=$'\t' read -r raw_cores raw_ram raw_disk <<< "$probe_out"
+    raw_cores="$(trim_ws "${raw_cores:-}")"
+    raw_ram="$(trim_ws "${raw_ram:-}")"
+    raw_disk="$(trim_ws "${raw_disk:-}")"
+  fi
 
   if [[ "$raw_cores" =~ ^[1-9][0-9]*$ ]]; then
     cores="$raw_cores"

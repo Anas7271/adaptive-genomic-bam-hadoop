@@ -9,6 +9,10 @@ PHASE1_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HDFS_P1="${HDFS_P1:-/genomic_output/phase1}"
 LOC="${LOC:-$HOME/genomic_data/p1out}"
 N_MAPPERS="${1:-${N_MAPPERS:-6}}"
+if ! [[ "$N_MAPPERS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: N_MAPPERS must be a positive integer (got '$N_MAPPERS')." >&2
+  exit 1
+fi
 
 echo "=== Phase 1.3 : Adaptive Partitioner (Mappers=$N_MAPPERS) ==="
 date

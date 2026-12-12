@@ -18,8 +18,9 @@ hdfs dfs -get -f "$HDFS_P1/base_profile.tsv" "$LOC/base_profile.tsv"
 hdfs dfs -get -f "$HDFS_P1/norm_profile.tsv" "$LOC/norm_profile.tsv" 2>/dev/null || true
 
 if ! python3 -c "import sklearn" 2>/dev/null; then
-  echo "Installing scikit-learn via python3 -m pip..."
-  python3 -m pip install --quiet scikit-learn
+  echo "Attempting to install scikit-learn via python3 -m pip (non-fatal)..."
+  python3 -m pip install --quiet scikit-learn 2>/dev/null || \
+    echo "WARNING: scikit-learn install skipped/failed (PEP 668 or offline); s2_rf_cost.py will use FallbackIdentity." >&2
 fi
 
 echo "[2/3] Training Random Forest & predicting costs (src/s2_rf_cost.py)..."
